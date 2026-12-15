@@ -123,6 +123,8 @@
 
                             <th>Service Days</th>
 
+                            <th>Latest Complaint Date</th>
+
                             <th>Owner</th>
 
                             <th class="mv-col-actions">Action</th>
@@ -186,6 +188,10 @@
                             <td>{{ client.last_service_days }}</td>
 
                             <td>
+                                {{ latest_complaint_dates.get(client.client_id, '—') }}
+                            </td>
+
+                            <td>
 
                                 <span class="badge bg-dark">
 
@@ -214,7 +220,7 @@
 
                         <tr>
 
-                            <td colspan="8"
+                            <td colspan="9"
                                 class="text-center text-muted">
 
                                 No clients found.

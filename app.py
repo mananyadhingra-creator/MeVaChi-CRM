@@ -243,7 +243,7 @@ def get_dashboard_notifications(
             SalesPipeline.record_owner.in_(usernames)
         )
 
-    
+
 
     else:
 
@@ -828,7 +828,7 @@ def get_role_queries(username, role):
             Invoice.query
 
         )
-        
+
 
 def categorize_followups(query, column, today):
 
@@ -1432,14 +1432,14 @@ def get_current_quarter():
 
 def get_air_quality(location):
 
-    
+
 
     pm25, pm10 = AIR_QUALITY.get(
         location,
         AIR_QUALITY["Others"]
     )
 
-    
+
 
     quarter = get_current_quarter()
 
@@ -1751,9 +1751,9 @@ class Lead(db.Model):
 
     recent = db.Column(db.Text)
 
-    
 
-    
+
+
 class Meeting(db.Model):
 
     __tablename__ = 'meetings'
@@ -1811,7 +1811,7 @@ class Meeting(db.Model):
     final_remarks = db.Column(db.Text)
 
     reschedule_date = db.Column(db.Date)
-    
+
     reason_for_reschedule = db.Column(db.Text)
 
     remarks = db.Column(db.Text)
@@ -1823,7 +1823,7 @@ class Meeting(db.Model):
     lead_id = db.Column(
         db.Integer,
         db.ForeignKey('leads.lead_id'),
-        nullable=True    
+        nullable=True
     )
 
     history = db.relationship(
@@ -1841,7 +1841,7 @@ class Meeting(db.Model):
         index=True
     )
 
-      
+
 
 class MeetingHistory(db.Model):
 
@@ -2365,7 +2365,7 @@ class Proposal(db.Model):
         index=True
     )
 
-   
+
 
 class ProposalFile(db.Model):
 
@@ -2562,9 +2562,9 @@ class SalesPipeline(db.Model):
         db.String(100)
     )
 
-    
 
-    
+
+
 
 class PaymentHistory(db.Model):
 
@@ -2708,7 +2708,7 @@ class Invoice(db.Model):
     cascade='all, delete-orphan'
 
 )
-    
+
 class InvoiceFile(db.Model):
 
     __tablename__ = 'invoice_files'
@@ -2965,7 +2965,7 @@ class Client(db.Model):
         db.ForeignKey('invoices.invoice_id'),
         nullable=True
     )
-    
+
     record_owner = db.Column(
         db.String(100),
         index=True
@@ -2989,7 +2989,7 @@ class CustomerCareCard(db.Model):
         'Client',
         backref='services'
     )
-    
+
     service_date = db.Column(db.Date)
 
     service_of = db.Column(db.String(100))
@@ -3025,6 +3025,50 @@ class CustomerCareCard(db.Model):
     record_owner = db.Column(
         db.String(100)
     )
+
+
+class Complaint(db.Model):
+
+    __tablename__ = 'complaints'
+
+    complaint_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey('client.client_id'),
+        nullable=False,
+        index=True
+    )
+
+    complaint_date = db.Column(
+        db.Date,
+        nullable=False,
+        index=True
+    )
+
+    issue = db.Column(
+        db.Text,
+        nullable=False
+    )
+
+    resolved = db.Column(
+        db.String(3),
+        nullable=False,
+        default='NO'
+    )
+
+    record_owner = db.Column(
+        db.String(100)
+    )
+
+    client = db.relationship(
+        'Client',
+        backref='complaints'
+    )
+
 
 class CompletedTask(db.Model):
 
@@ -3322,14 +3366,14 @@ def dashboard():
             url_for('login')
         )
 
-    start = time.perf_counter()    
+    start = time.perf_counter()
 
     today = date.today()
 
     now = datetime.now()
     current_year = now.year
     current_month = now.month
-    
+
     greeting = get_greeting()
 
     show_morning_brief = session.get(
@@ -3357,8 +3401,8 @@ def dashboard():
 
     )
 
-    
- 
+
+
     team_notifications = []
 
     commercial_notifications = []
@@ -3483,15 +3527,15 @@ def dashboard():
             if client.last_service_date
             else client.activation_date
         )
-    
-        
+
+
 
         due_date = base_date + timedelta(
             days=client.service_interval_days
         )
 
         if due_date <= today:
-            
+
             client.days_since_service = (
                 today - base_date
             ).days
@@ -3543,7 +3587,7 @@ def dashboard():
 
     services_due = len(service_due_clients)
 
-    cmc_due = len(cmc_due_clients)   
+    cmc_due = len(cmc_due_clients)
 
     monthly_filters = db.session.query(
         func.sum(
@@ -3627,7 +3671,7 @@ def dashboard():
 
         Proposal.status
 
-    ).all()    
+    ).all()
 
     proposal_labels = [
         status or "Unknown"
@@ -3637,7 +3681,7 @@ def dashboard():
     proposal_values = [
         count
         for _, count in proposal_status
-    ]    
+    ]
 
     available_years = list(
 
@@ -3795,7 +3839,7 @@ def dashboard():
 # ==========================================
 # MONTHLY REVENUE TREND
 # ==========================================
-    
+
     revenue_year = request.args.get(
 
         'revenue_year',
@@ -3903,7 +3947,7 @@ def dashboard():
         revenues=revenues,
         greeting=greeting,
         show_morning_brief=show_morning_brief,
-        commercial_notifications=commercial_notifications,    
+        commercial_notifications=commercial_notifications,
         notifications=notifications,
         my_notifications=my_notifications,
         team_notifications=team_notifications,
@@ -3941,13 +3985,13 @@ def dashboard():
         cmc_due_clients=cmc_due_clients,
         services_due=services_due,
         cmc_due=cmc_due,
-        pending_delete_requests=pending_delete_requests      
+        pending_delete_requests=pending_delete_requests
     )
 
     session['show_morning_brief'] = False
 
-    
-    
+
+
     return response
 
 
@@ -4211,7 +4255,7 @@ def reset_password(user_id):
     user.must_change_password = 'YES'
 
     db.session.flush()
-     
+
     log_activity(
 
         'USER',
@@ -4287,7 +4331,7 @@ def add_lead():
 
         next_action = request.form.get(
             'next_action'
-        )        
+        )
         recent = request.form['recent']
 
         lead = Lead(
@@ -4302,7 +4346,7 @@ def add_lead():
             recent=recent,
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
         db.session.add(lead)
         db.session.flush()
@@ -4559,7 +4603,7 @@ def edit_lead(lead_id):
 
         )
 
-        
+
     if request.method == 'POST':
 
         lead.name = request.form.get(
@@ -4651,7 +4695,7 @@ def edit_lead(lead_id):
                 'add_lead'
             )
         )
-    
+
     shared_user = RecordSharing.query.filter_by(
         module_name="LEAD",
         record_id=lead.lead_id
@@ -4876,7 +4920,7 @@ def add_meeting():
         # ===========================
 
         lead_id = (
-            
+
             int(request.form ["lead_id"])
             if request.form.get("lead_id")
             else None
@@ -5027,7 +5071,7 @@ def add_meeting():
 
         next_actions = request.form.getlist(
             'next_action[]'
-        )        
+        )
 
         reasons = request.form.getlist(
 
@@ -5443,7 +5487,7 @@ def add_meeting():
 
         Meeting.date_of_meeting.desc()
 
-    ).all()        
+    ).all()
     if session.get(
 
         'role'
@@ -5673,7 +5717,7 @@ def meeting_details(meeting_id):
             url_for("dashboard")
         )
 
-    
+
 
     return render_template(
 
@@ -5969,7 +6013,7 @@ def edit_meeting(
 
             'designation': request.form.get(
                 'designation'
-            ),            
+            ),
 
             'contact_no': request.form.get(
                 'contact_no'
@@ -6342,7 +6386,7 @@ def edit_meeting(
 
             )
 
-        
+
 
         new_meeting_fixed_bys = request.form.getlist(
 
@@ -6620,14 +6664,14 @@ def edit_meeting(
                 MeetingHistory(
 
                     meeting_id=meeting.meeting_id,
-                    
+
                     name=meeting.name,
 
                     designation=meeting.designation,
 
                     contact_no=meeting.contact_no,
 
-                    email=meeting.email,  
+                    email=meeting.email,
 
                     meeting_fixed_by=item['meeting_fixed_by'],
 
@@ -6965,7 +7009,7 @@ def add_visit():
         # ===========================
 
         meeting_id = (
-            
+
             int(request.form ['meeting_id'])
 
             if request.form.get('meeting_id')
@@ -7493,7 +7537,7 @@ def edit_visit(
         static_data = {
 
             'meeting_id' : (
-            
+
                 int(request.form ['meeting_id'])
 
                 if request.form.get('meeting_id')
@@ -8246,7 +8290,7 @@ def add_drawing():
             'moca'
         )
 
-        
+
 
         drawing = Drawing(
 
@@ -8260,10 +8304,10 @@ def add_drawing():
 
             moca=moca,
 
-            
+
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
 
         db.session.add(
@@ -8338,7 +8382,7 @@ def add_drawing():
 
             'CREATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -8525,7 +8569,7 @@ def edit_drawing(drawing_id):
                 'dashboard'
             )
         )
-    
+
 
     if session.get(
         'role'
@@ -8660,7 +8704,7 @@ def edit_drawing(drawing_id):
 
             'UPDATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -8952,7 +8996,7 @@ def add_proposal():
             if request.form.get('installation_cost')
             else None
         )
-    
+
         total_amount = (
             Decimal(request.form['total_amount'])
             if request.form.get('total_amount')
@@ -8965,7 +9009,7 @@ def add_proposal():
             Decimal(request.form['discount'])
             if request.form.get('discount')
             else None
-        ) 
+        )
 
         final_amount = (
             Decimal(request.form['final_amount'])
@@ -9021,7 +9065,7 @@ def add_proposal():
 
         next_action = request.form.get(
             'next_action'
-        )        
+        )
 
         proposal = Proposal(
 
@@ -9132,10 +9176,10 @@ def add_proposal():
 
             remarks=remarks,
 
-            
+
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
 
         db.session.add(
@@ -9187,7 +9231,7 @@ def add_proposal():
 
                 db.session.add(
                     new_file
-                )  
+                )
         log_activity(
 
             'PROPOSAL',
@@ -9196,7 +9240,7 @@ def add_proposal():
 
             'CREATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -9243,7 +9287,7 @@ def add_proposal():
 
     else:
 
-        base_query = Proposal.query 
+        base_query = Proposal.query
     base_query = apply_export_filters(
 
         query=base_query,
@@ -9598,7 +9642,7 @@ def edit_proposal(proposal_id):
         )
         proposal.cost_total_per_unit = request.form.get(
             'cost_total_per_unit'
-        ) 
+        )
 
         proposal.no_of_monitors = (
             int(request.form['no_of_monitors'])
@@ -9763,14 +9807,14 @@ def edit_proposal(proposal_id):
 
             'UPDATED'
 
-        )          
+        )
         db.session.commit()
         return redirect(
             url_for(
                 'add_proposal'
             )
         )
-    
+
     return render_template(
         'edit_proposal.html',
         proposal=proposal,
@@ -9988,7 +10032,7 @@ def add_sales():
         address = request.form.get(
             'address'
         )
-        
+
         contact_no = request.form.get(
             'contact_no'
         )
@@ -10071,7 +10115,7 @@ def add_sales():
             last_contact=datetime.strptime(request.form.get('last_contact'), '%Y-%m-%d').date() if request.form.get('last_contact') else None,
 
             followup_date=datetime.strptime(request.form.get('followup_date'), '%Y-%m-%d').date() if request.form.get('followup_date') else None,
-            
+
             no_of_site_visits = (
                 int(request.form['no_of_site_visits'])
                 if request.form.get('no_of_site_visits')
@@ -10141,7 +10185,7 @@ def add_sales():
             ),
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
 
         db.session.add(
@@ -10158,7 +10202,7 @@ def add_sales():
 
             'CREATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -10325,11 +10369,11 @@ def add_sales():
 
         proposals=all_proposals,
 
-        
+
 
         admin_view=session.get(
             'role'
-        ) == 'ADMIN'        
+        ) == 'ADMIN'
 
     )
 
@@ -10603,7 +10647,7 @@ def edit_sales(sales_id):
             Decimal(request.form['sensor_cost'])
             if request.form.get('sensor_cost')
             else None
-        ) 
+        )
 
         sales.discount=(
             Decimal(request.form['discount'])
@@ -10694,7 +10738,7 @@ def edit_sales(sales_id):
 
             'UPDATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -11258,7 +11302,7 @@ def add_invoice():
 
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
 
         db.session.add(
@@ -11320,7 +11364,7 @@ def add_invoice():
 
             'CREATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -11448,7 +11492,7 @@ def add_invoice():
             user.username
             for user in commercial_users
         ]
-    
+
         all_sales = SalesPipeline.query.filter(
 
             SalesPipeline.record_owner.in_(
@@ -11568,7 +11612,7 @@ def edit_invoice(invoice_id):
             user.username
             for user in commercial_users
         ]
-    
+
         all_sales = SalesPipeline.query.filter(
 
             SalesPipeline.record_owner.in_(
@@ -11717,7 +11761,7 @@ def edit_invoice(invoice_id):
 
             'UPDATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -11927,7 +11971,7 @@ def add_installation():
 
         installation = Installation(
 
-            
+
             client_name=request.form.get(
                 'client_name'
             ),
@@ -12127,7 +12171,7 @@ def add_installation():
             'CREATED'
 
         )
-            
+
         db.session.commit()
 
         return redirect(
@@ -12182,7 +12226,7 @@ def add_installation():
 
     ).all()
 
-    
+
 
     return render_template(
 
@@ -12190,7 +12234,7 @@ def add_installation():
 
         installations=installations,
 
-        
+
 
         search=search,
 
@@ -12281,7 +12325,7 @@ def edit_installation(
         installation_id
     )
 
-    
+
 
     cuttings = InstallationCutting.query.filter_by(
         installation_id=installation_id
@@ -12541,7 +12585,7 @@ def edit_installation(
 
         installation=installation,
 
-        
+
 
         cuttings=cuttings,
 
@@ -12684,7 +12728,7 @@ def add_client():
 
         return redirect(
             url_for('dashboard')
-        )    
+        )
 
     if request.method == 'POST':
 
@@ -12806,7 +12850,7 @@ def add_client():
                 ).days
             else:
                 last_service_days=0
-        
+
         if last_service_days >= service_interval_days:
 
             service_due = 'YES'
@@ -12961,7 +13005,7 @@ def add_client():
             ),
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
 
         db.session.add(
@@ -12976,7 +13020,7 @@ def add_client():
 
             'CREATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -13009,9 +13053,14 @@ def add_client():
 
     all_clients = query.all()
 
-
-    
-
+    latest_complaint_dates = dict(
+        db.session.query(
+            Complaint.client_id,
+            func.max(Complaint.complaint_date)
+        ).group_by(
+            Complaint.client_id
+        ).all()
+    )
 
     today = date.today()
 
@@ -13030,6 +13079,8 @@ def add_client():
         'add_client.html',
 
         clients=all_clients,
+
+        latest_complaint_dates=latest_complaint_dates,
 
         proposals=all_proposals,
 
@@ -13185,7 +13236,7 @@ def edit_client(client_id):
                 ).days
             else:
                 last_service_days=0
-        
+
         if last_service_days >= service_interval_days:
 
             service_due = 'YES'
@@ -13261,7 +13312,7 @@ def edit_client(client_id):
             'cmc_applicable'
         )
 
-        
+
 
         client.next_cmc_renewal_date=next_cmc_renewal_date
 
@@ -13325,7 +13376,7 @@ def edit_client(client_id):
 
             'UPDATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -13344,7 +13395,7 @@ def edit_client(client_id):
 
         invoices=all_invoices
 
-    )        
+    )
 
 @app.route(
     '/request-delete-client/<int:client_id>',
@@ -13554,6 +13605,13 @@ def client_services(client_id):
         services
     )
 
+    complaints = Complaint.query.filter_by(
+        client_id=client_id
+    ).order_by(
+        Complaint.complaint_date.desc(),
+        Complaint.complaint_id.desc()
+    ).all()
+
     return render_template(
 
         'client_services.html',
@@ -13561,6 +13619,8 @@ def client_services(client_id):
         client=client,
 
         services=services,
+
+        complaints=complaints,
 
         service_count=service_count,
 
@@ -13682,7 +13742,7 @@ def add_service(client_id):
             ),
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
 
         db.session.add(
@@ -13709,7 +13769,7 @@ def add_service(client_id):
 
             'CREATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -13814,7 +13874,7 @@ def edit_service(card_id):
             if request.form.get('no_of_filters')
             else None
         )
-        
+
         service.no_of_filters_cleaned = (
             int(request.form['no_of_filters_cleaned'])
             if request.form.get('no_of_filters_cleaned')
@@ -13901,7 +13961,7 @@ def edit_service(card_id):
 
             'UPDATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -14050,6 +14110,158 @@ def request_delete_service(card_id):
         record_id=card_id
 
     )
+
+
+@app.route('/add-complaint/<int:client_id>', methods=['POST'])
+def add_complaint(client_id):
+
+    if not has_access('ADMIN', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    client = Client.query.get_or_404(client_id)
+
+    try:
+
+        raw_date = request.form.get('complaint_date', '').strip()
+
+        if not raw_date:
+            flash('Please select a complaint date.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        complaint_date = datetime.strptime(
+            raw_date,
+            '%Y-%m-%d'
+        ).date()
+
+        issue = request.form.get('issue', '').strip()
+
+        if not issue:
+            flash('Please enter the complaint details.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        complaint = Complaint(
+            client_id=client_id,
+            complaint_date=complaint_date,
+            issue=issue,
+            resolved=(
+                request.form.get('resolved', 'NO')
+                if request.form.get('resolved', 'NO') in ('YES', 'NO')
+                else 'NO'
+            ),
+            record_owner=session.get('username')
+        )
+
+        db.session.add(complaint)
+        db.session.flush()
+
+        log_activity(
+            'COMPLAINT',
+            complaint.complaint_id,
+            'CREATED'
+        )
+
+        db.session.commit()
+        flash('Complaint added successfully.')
+
+    except Exception:
+        db.session.rollback()
+        flash('Unable to add complaint. Please try again.')
+
+    return redirect(url_for('client_services', client_id=client_id))
+
+
+@app.route('/edit-complaint/<int:complaint_id>', methods=['POST'])
+def edit_complaint(complaint_id):
+
+    if not has_access('ADMIN', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    complaint = Complaint.query.get_or_404(complaint_id)
+
+    client_id = complaint.client_id
+
+    try:
+
+        raw_date = request.form.get('complaint_date', '').strip()
+
+        if not raw_date:
+            flash('Please select a complaint date.')
+            return redirect(url_for(
+                'client_services',
+                client_id=client_id
+            ))
+
+        complaint_date = datetime.strptime(
+            raw_date,
+            '%Y-%m-%d'
+        ).date()
+
+        issue = request.form.get('issue', '').strip()
+
+        if not issue:
+            flash('Please enter the complaint details.')
+            return redirect(url_for(
+                'client_services',
+                client_id=complaint.client_id
+            ))
+
+        complaint.complaint_date = complaint_date
+        complaint.issue = issue
+        complaint.resolved = (
+            request.form.get('resolved', 'NO')
+            if request.form.get('resolved', 'NO') in ('YES', 'NO')
+            else 'NO'
+        )
+
+        log_activity(
+            'COMPLAINT',
+            complaint.complaint_id,
+            'UPDATED'
+        )
+
+        db.session.commit()
+        flash('Complaint updated successfully.')
+
+    except Exception:
+        db.session.rollback()
+        flash('Unable to update complaint. Please try again.')
+
+    return redirect(url_for(
+        'client_services',
+        client_id=client_id
+    ))
+
+
+@app.route('/delete-complaint/<int:complaint_id>', methods=['POST'])
+def delete_complaint(complaint_id):
+
+    if not has_access('ADMIN', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    complaint = Complaint.query.get_or_404(complaint_id)
+    client_id = complaint.client_id
+
+    try:
+        db.session.delete(complaint)
+        db.session.flush()
+
+        log_activity(
+            'COMPLAINT',
+            complaint_id,
+            'DELETED'
+        )
+
+        db.session.commit()
+        flash('Complaint deleted successfully.')
+
+    except Exception:
+        db.session.rollback()
+        flash('Unable to delete complaint. Please try again.')
+
+    return redirect(url_for(
+        'client_services',
+        client_id=client_id
+    ))
 
 @app.route('/sales-department')
 def sales_department():
@@ -14760,7 +14972,7 @@ def commercial_leads():
 
         date_field="next_to_call",
 
-        
+
 
         search_fields=[
 
@@ -15265,6 +15477,15 @@ def commercial_clients():
 
     clients = query.all()
 
+    latest_complaint_dates = dict(
+        db.session.query(
+            Complaint.client_id,
+            func.max(Complaint.complaint_date)
+        ).group_by(
+            Complaint.client_id
+        ).all()
+    )
+
     proposals = Proposal.query.all()
 
     invoices = Invoice.query.all()
@@ -15274,6 +15495,8 @@ def commercial_clients():
         'add_client.html',
 
         clients=clients,
+
+        latest_complaint_dates=latest_complaint_dates,
 
         proposals=proposals,
 
@@ -15308,7 +15531,7 @@ def organization():
     total_sales = SalesPipeline.query.count()
     total_invoices = Invoice.query.count()
     total_clients = Client.query.count()
-    
+
     return render_template(
         'organization.html',
         total_leads=total_leads,
@@ -15374,7 +15597,7 @@ def organization_leads():
 
     owners = User.query.order_by(
         User.full_name
-    ).all() 
+    ).all()
 
     return render_template(
 
@@ -15801,7 +16024,7 @@ def organization_invoices():
 
             record_owner=session[
                 'username'
-            ]    
+            ]
         )
 
         db.session.add(
@@ -15863,7 +16086,7 @@ def organization_invoices():
 
             'CREATED'
 
-        )  
+        )
         db.session.commit()
 
         return redirect(
@@ -16003,7 +16226,7 @@ def organization_invoices():
             user.username
             for user in commercial_users
         ]
-    
+
         all_sales = SalesPipeline.query.filter(
 
             SalesPipeline.record_owner.in_(
@@ -16066,6 +16289,15 @@ def organization_clients():
 
     clients = query.all()
 
+    latest_complaint_dates = dict(
+        db.session.query(
+            Complaint.client_id,
+            func.max(Complaint.complaint_date)
+        ).group_by(
+            Complaint.client_id
+        ).all()
+    )
+
     for client in clients:
         update_client_status(client)
 
@@ -16074,6 +16306,7 @@ def organization_clients():
     return render_template(
         "organization_clients.html",
         organization_clients=clients,
+        latest_complaint_dates=latest_complaint_dates,
         search=search
     )
 
@@ -16705,7 +16938,7 @@ def service_due():
             url_for('dashboard')
         )
 
-    
+
 
 
     service_due_clients = []
@@ -17800,7 +18033,7 @@ def generate_proposal(
 
         'outdoor_co2':
         air_quality['co2']
-    
+
 
     }
 
@@ -17852,7 +18085,7 @@ def generate_proposal(
 
         as_attachment=True
 
-    )      
+    )
 
 @app.route(
     '/generate-proforma/<int:proposal_id>'
@@ -18829,7 +19062,7 @@ def snooze_reminder(
 
         )
 
-    
+
 
     db.session.commit()
 
@@ -20078,4 +20311,4 @@ if __name__ == "__main__":
         port=5000,
         debug=debug_mode
     )
-    
+
