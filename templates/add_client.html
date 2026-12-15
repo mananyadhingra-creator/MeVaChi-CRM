@@ -846,6 +846,8 @@
 
                 <th>Service Days</th>
 
+                <th>Latest Complaint Date</th>
+
                 <th class="mv-col-actions">Action</th>
 
             </tr>
@@ -878,6 +880,10 @@
                 <td>{{ client.service_due }}</td>
 
                 <td>{{ client.last_service_days }} Days</td>
+
+                <td>
+                    {{ latest_complaint_dates.get(client.client_id, '—') }}
+                </td>
 
                 <td>
 
