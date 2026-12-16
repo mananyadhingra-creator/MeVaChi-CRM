@@ -3635,27 +3635,52 @@ def dashboard():
 # MEETING SOURCE PIE CHART
 # ==========================================
 
-    meeting_source = meeting_query.with_entities(
-
-        Meeting.source,
-
-        func.count(Meeting.meeting_id)
-
-    ).group_by(
-
+    meeting_records = meeting_query.with_entities(
         Meeting.source
-
     ).all()
 
-    meeting_labels = [
-        source or "Unknown"
-        for source, _ in meeting_source
-    ]
+    meeting_counts = {}
 
-    meeting_values = [
-        count
-        for _, count in meeting_source
-    ]
+    source_aliases = {
+        'cold call': 'Cold Calling',
+        'cold calling': 'Cold Calling',
+        'gate crashing': 'Gate Crashing',
+        'customer ref': 'Customer Reference',
+        'customer reference': 'Customer Reference'
+    }
+
+    source_display_names = {
+        'linkedin': 'LinkedIn',
+        'instagram': 'Instagram'
+    }
+
+    for (source,) in meeting_records:
+
+        raw_source = (source or '').strip()
+
+        normalized_source = ' '.join(
+            raw_source.lower().replace('-', ' ').split()
+        )
+
+        if normalized_source in ('', 'none', 'unknown', 'null'):
+            display_source = 'Unknown'
+
+        else:
+            display_source = source_aliases.get(
+                normalized_source,
+                source_display_names.get(
+                    normalized_source,
+                    normalized_source.title()
+                )
+            )
+
+        meeting_counts[display_source] = (
+            meeting_counts.get(display_source, 0) + 1
+        )
+
+    meeting_labels = list(meeting_counts.keys())
+
+    meeting_values = list(meeting_counts.values())
 
 # ==========================================
 # PROPOSAL STATUS BAR CHART
@@ -8890,6 +8915,17 @@ def add_proposal():
 
     if request.method == 'POST':
 
+        required_fields = {
+            'proposal_shared_by': 'Proposal Shared By',
+            'date_of_last_followup': 'Date Of Last Followup',
+            'next_to_call': 'Next To Call'
+        }
+
+        for field, label in required_fields.items():
+            if not request.form.get(field, '').strip():
+                flash(f'{label} is required.')
+                return redirect(url_for('add_proposal'))
+
         meeting_id = (
             int(request.form['meeting_id'])
             if request.form.get('meeting_id')
@@ -9565,6 +9601,23 @@ def edit_proposal(proposal_id):
         all_drawings = Drawing.query.all()
 
     if request.method == 'POST':
+
+        required_fields = {
+            'proposal_shared_by': 'Proposal Shared By',
+            'date_of_last_followup': 'Date Of Last Followup',
+            'next_to_call': 'Next To Call'
+        }
+
+        for field, label in required_fields.items():
+            if not request.form.get(field, '').strip():
+                flash(f'{label} is required.')
+                return redirect(
+                    url_for(
+                        'edit_proposal',
+                        proposal_id=proposal_id
+                    )
+                )
+
         proposal.meeting_id = (
             int(request.form['meeting_id'])
             if request.form.get('meeting_id')
@@ -19556,64 +19609,21 @@ def export_proposals():
 
     )
 
+    proposal_columns = [
+        column.name
+        for column in Proposal.__table__.columns
+    ]
+
+    proposal_headers = [
+        column.replace('_', ' ').title()
+        for column in proposal_columns
+    ]
+
     return export_filtered_query(
-
         query=query,
-
-        headers=[
-
-            "Proposal ID",
-
-            "Reference No",
-
-            "Client Name",
-
-            "Phone",
-
-            "Source",
-
-            "Product",
-
-            "Proposal Status",
-
-            "Proposal Sent",
-
-            "Next Follow-up",
-
-            "Final Amount",
-
-            "Record Owner"
-
-        ],
-
-        fields=[
-
-            "proposal_id",
-
-            "reference_no",
-
-            "name",
-
-            "phone_no_client",
-
-            "source",
-
-            "product",
-
-            "status",
-
-            "date_of_proposal_sent",
-
-            "next_to_call",
-
-            "final_amount",
-
-            "record_owner"
-
-        ],
-
+        headers=proposal_headers,
+        fields=proposal_columns,
         filename=f"Proposals_{datetime.now():%d-%m-%Y}.xlsx"
-
     )
 
 @app.route('/export-invoices')

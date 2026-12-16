@@ -874,7 +874,8 @@
 
                         <input type="date"
                                name="date_of_last_followup"
-                               class="form-control">
+                               class="form-control"
+                               required>
 
                     </div>
 
@@ -888,7 +889,8 @@
 
                         <input type="date"
                                name="next_to_call"
-                               class="form-control">
+                               class="form-control"
+                               required>
 
                     </div>
 
@@ -934,7 +936,8 @@
 
                         <input type="text"
                                name="proposal_shared_by"
-                               class="form-control">
+                               class="form-control"
+                               required>
 
                     </div>
 
@@ -1201,11 +1204,11 @@
                     <th class="mv-col-id">ID</th>
                     <th>Reference</th>
                     <th>Name</th>
-                    <th>Product</th>
                     <th>Final Amount</th>
+                    <th>Proposal Shared By</th>
+                    <th>Date Of Last Followup</th>
                     <th>Status</th>
                     <th>Remarks</th>
-                    
                     <th class="mv-col-actions">Action</th>
 
                 </tr>
@@ -1219,20 +1222,13 @@
                 <tr>
 
                     <td>{{ proposal.proposal_id }}</td>
-
                     <td>{{ proposal.reference_no }}</td>
-
                     <td>{{ proposal.name }}</td>
-
-                    <td>{{ proposal.product }}</td>
-
                     <td>{{ proposal.final_amount }}</td>
-
+                    <td>{{ proposal.proposal_shared_by or '-' }}</td>
+                    <td>{{ proposal.date_of_last_followup.strftime('%d-%m-%Y') if proposal.date_of_last_followup else '-' }}</td>
                     <td>{{ proposal.status }}</td>
-
                     <td>{{ proposal.remarks or '-' }}</td>
-
-                    
 
                     <td>
 
