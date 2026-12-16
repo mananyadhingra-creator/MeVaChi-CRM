@@ -9576,7 +9576,6 @@ def proposal_details(proposal_id):
         today=date.today()
     )
 
-
 def get_proposal_payment_summary(proposal, exclude_payment_id=None):
     total_amount = Decimal(str(proposal.total_amount or 0))
     discount = Decimal(str(proposal.discount or 0))
@@ -9731,6 +9730,110 @@ def delete_proposal_payment(payment_id):
 
     return redirect(url_for('proposal_details', proposal_id=proposal.proposal_id))
 
+@app.route(
+    '/generate-proposal-advance-receipt/<int:proposal_id>',
+    methods=['POST']
+)
+def generate_proposal_advance_receipt(proposal_id):
+
+    if not has_access('ADMIN', 'SALES', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    proposal = Proposal.query.get_or_404(proposal_id)
+
+    if not can_view_record(proposal.record_owner):
+        return redirect(url_for('dashboard'))
+
+    payment_id = request.form.get('payment_id')
+
+    payment = ProposalPaymentHistory.query.filter_by(
+        payment_id=payment_id,
+        proposal_id=proposal.proposal_id
+    ).first_or_404()
+
+    receipt_no = request.form.get('receipt_no', '').strip()
+    receipt_date = parse_date(request.form.get('receipt_date'))
+    hsn_code = request.form.get('hsn_code', '').strip()
+
+    if not receipt_no or not receipt_date or not hsn_code:
+        flash("Please fill all receipt details.", "danger")
+        return redirect(
+            url_for('proposal_details', proposal_id=proposal_id)
+        )
+
+    payable_amount, total_received, balance_due = (
+        get_proposal_payment_summary(proposal)
+    )
+
+    payment_amount = Decimal(str(payment.payment_amount))
+    rupees = int(payment_amount)
+    paise = int(
+        (payment_amount - Decimal(rupees)) * 100
+    )
+
+    amount_in_words = (
+        num2words(rupees, lang='en_IN')
+        .replace(',', '')
+        .title()
+        + ' Rupees'
+    )
+
+    if paise:
+        amount_in_words += (
+            ' And '
+            + num2words(paise, lang='en_IN').title()
+            + ' Paise'
+        )
+
+    amount_in_words += ' Only'
+
+    template_path = os.path.join(
+        app.root_path,
+        'templates',
+        'advance_receipt_template.docx'
+    )
+
+    doc = DocxTemplate(template_path)
+
+    context = {
+        'receipt_no': receipt_no,
+        'receipt_date': receipt_date.strftime('%d-%m-%Y'),
+        'hsn_code': hsn_code,
+        'name': proposal.name,
+        'address': proposal.site_address or '',
+        'revenue': indian_format(proposal.total_amount or 0),
+        'total_revenue': indian_format(payable_amount),
+        'total_units': proposal.total_no_of_units or '',
+        'amount_received': indian_format(payment.payment_amount),
+        'amount_due': indian_format(balance_due),
+        'amount_in_words': amount_in_words
+    }
+
+    doc.render(context)
+
+    output_folder = os.path.join(
+        app.root_path,
+        'generated_proposal_advance_receipts'
+    )
+
+    os.makedirs(output_folder, exist_ok=True)
+
+    filename = (
+        f'Proposal_Advance_Receipt_{proposal.proposal_id}_'
+        f'{payment.payment_id}_{receipt_no}.docx'
+    )
+
+    output_path = os.path.join(
+        output_folder,
+        filename
+    )
+
+    doc.save(output_path)
+
+    return send_file(
+        output_path,
+        as_attachment=True
+    )
 
 @app.route(
     '/edit-proposal/<int:proposal_id>',
