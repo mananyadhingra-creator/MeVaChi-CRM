@@ -20,7 +20,7 @@ from helpers import (
     apply_export_filters,
     export_filtered_query
 )
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from zoneinfo import ZoneInfo
 
@@ -2619,6 +2619,61 @@ class PaymentHistory(db.Model):
 
         )
 
+    )
+
+class ProposalPaymentHistory(db.Model):
+
+    __tablename__ = 'proposal_payment_history'
+
+    payment_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    proposal_id = db.Column(
+        db.Integer,
+        db.ForeignKey('proposals.proposal_id'),
+        nullable=False
+    )
+
+    payment_date = db.Column(
+        db.Date,
+        nullable=False
+    )
+
+    payment_amount = db.Column(
+        db.Numeric(12, 2),
+        nullable=False
+    )
+
+    payment_mode = db.Column(
+        db.String(50),
+        nullable=False
+    )
+
+    transaction_reference = db.Column(
+        db.String(100)
+    )
+
+    remarks = db.Column(
+        db.Text
+    )
+
+    created_by = db.Column(
+        db.String(100)
+    )
+
+    collected_by = db.Column(
+        db.String(100)
+    )
+
+    proposal = db.relationship(
+        'Proposal',
+        backref=db.backref(
+            'payment_records',
+            lazy=True,
+            cascade='all, delete-orphan'
+        )
     )
 
 class Invoice(db.Model):
@@ -9499,10 +9554,189 @@ def proposal_details(proposal_id):
                 'dashboard'
             )
         )
+
+    payable_amount, total_received, balance_due = get_proposal_payment_summary(proposal)
+
+    payment_status = (
+        'Pending' if total_received <= 0
+        else 'Fully Paid' if total_received >= payable_amount
+        else 'Partially Paid'
+    )
+
     return render_template(
         'proposal_details.html',
-        proposal=proposal
+        proposal=proposal,
+        payable_amount=payable_amount,
+        total_received=total_received,
+        balance_due=balance_due,
+        payment_status=payment_status,
+        employees=User.query.order_by(
+            User.full_name
+        ).all(),
+        today=date.today()
     )
+
+
+def get_proposal_payment_summary(proposal, exclude_payment_id=None):
+    total_amount = Decimal(str(proposal.total_amount or 0))
+    discount = Decimal(str(proposal.discount or 0))
+
+    taxable_amount = max(total_amount - discount, Decimal('0'))
+    payable_amount = (taxable_amount * Decimal('1.18')).quantize(
+        Decimal('0.01'), rounding=ROUND_HALF_UP
+    )
+
+    payments_query = ProposalPaymentHistory.query.filter_by(
+        proposal_id=proposal.proposal_id
+    )
+
+    if exclude_payment_id is not None:
+        payments_query = payments_query.filter(
+            ProposalPaymentHistory.payment_id != exclude_payment_id
+        )
+
+    total_received = sum(
+        (Decimal(str(p.payment_amount)) for p in payments_query.all()),
+        Decimal('0')
+    )
+
+    balance_due = max(payable_amount - total_received, Decimal('0'))
+
+    return payable_amount, total_received, balance_due
+
+
+@app.route('/add-proposal-payment/<int:proposal_id>', methods=['POST'])
+def add_proposal_payment(proposal_id):
+    if not has_access('ADMIN', 'SALES', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    proposal = Proposal.query.get_or_404(proposal_id)
+
+    if not can_view_record(proposal.record_owner):
+        return redirect(url_for('dashboard'))
+
+    try:
+        payment_amount = Decimal(request.form.get('payment_amount', '0'))
+        payment_amount = payment_amount.quantize(Decimal('0.01'))
+
+        payment_date = date.fromisoformat(request.form.get('payment_date', ''))
+        payment_mode = request.form.get('payment_mode', '').strip()
+        collected_by = request.form.get('collected_by', '').strip()
+
+        if payment_amount <= 0:
+            raise ValueError("Payment amount must be greater than zero.")
+
+        if not payment_mode or not collected_by:
+            raise ValueError("Payment Mode and Collected By are required.")
+
+        employee = User.query.filter_by(username=collected_by).first()
+        if not employee:
+            raise ValueError("Please select a valid employee.")
+
+        payable, received, balance = get_proposal_payment_summary(proposal)
+
+        if payment_amount > balance:
+            raise ValueError(
+                f"Payment exceeds balance due of ₹{balance:.2f}."
+            )
+
+        payment = ProposalPaymentHistory(
+            proposal_id=proposal.proposal_id,
+            payment_date=payment_date,
+            payment_amount=payment_amount,
+            payment_mode=payment_mode,
+            transaction_reference=request.form.get('transaction_reference', '').strip(),
+            remarks=request.form.get('remarks', '').strip(),
+            created_by=session.get('username', 'Unknown'),
+            collected_by=collected_by
+        )
+
+        db.session.add(payment)
+        db.session.commit()
+        flash("Proposal payment added successfully.", "success")
+
+    except (ValueError, ArithmeticError) as e:
+        db.session.rollback()
+        flash(str(e), "danger")
+
+    return redirect(url_for('proposal_details', proposal_id=proposal_id))
+
+
+@app.route('/edit-proposal-payment/<int:payment_id>', methods=['POST'])
+def edit_proposal_payment(payment_id):
+    if not has_access('ADMIN', 'SALES', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    payment = ProposalPaymentHistory.query.get_or_404(payment_id)
+    proposal = Proposal.query.get_or_404(payment.proposal_id)
+
+    if not can_view_record(proposal.record_owner):
+        return redirect(url_for('dashboard'))
+
+    try:
+        payment_amount = Decimal(request.form.get('payment_amount', '0'))
+        payment_amount = payment_amount.quantize(Decimal('0.01'))
+
+        payment_date = date.fromisoformat(request.form.get('payment_date', ''))
+        payment_mode = request.form.get('payment_mode', '').strip()
+        collected_by = request.form.get('collected_by', '').strip()
+
+        if payment_amount <= 0:
+            raise ValueError("Payment amount must be greater than zero.")
+
+        if not payment_mode or not collected_by:
+            raise ValueError("Payment Mode and Collected By are required.")
+
+        employee = User.query.filter_by(username=collected_by).first()
+        if not employee:
+            raise ValueError("Please select a valid employee.")
+
+        payable, received, balance = get_proposal_payment_summary(
+            proposal, exclude_payment_id=payment.payment_id
+        )
+
+        if payment_amount > balance:
+            raise ValueError(
+                f"Payment exceeds balance due of ₹{balance:.2f}."
+            )
+
+        payment.payment_date = payment_date
+        payment.payment_amount = payment_amount
+        payment.payment_mode = payment_mode
+        payment.transaction_reference = request.form.get(
+            'transaction_reference', ''
+        ).strip()
+        payment.remarks = request.form.get('remarks', '').strip()
+        payment.collected_by = collected_by
+
+        db.session.commit()
+        flash("Proposal payment updated successfully.", "success")
+
+    except (ValueError, ArithmeticError) as e:
+        db.session.rollback()
+        flash(str(e), "danger")
+
+    return redirect(url_for('proposal_details', proposal_id=proposal.proposal_id))
+
+
+@app.route('/delete-proposal-payment/<int:payment_id>', methods=['POST'])
+def delete_proposal_payment(payment_id):
+    if not has_access('ADMIN', 'SALES', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    payment = ProposalPaymentHistory.query.get_or_404(payment_id)
+    proposal = Proposal.query.get_or_404(payment.proposal_id)
+
+    if not can_view_record(proposal.record_owner):
+        return redirect(url_for('dashboard'))
+
+    db.session.delete(payment)
+    db.session.commit()
+
+    flash("Proposal payment deleted successfully.", "success")
+
+    return redirect(url_for('proposal_details', proposal_id=proposal.proposal_id))
+
 
 @app.route(
     '/edit-proposal/<int:proposal_id>',

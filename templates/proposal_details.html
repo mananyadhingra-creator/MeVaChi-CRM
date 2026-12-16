@@ -279,6 +279,285 @@
 
     <div class="card shadow p-4">
 
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4 class="mb-0">Payment Tracking</h4>
+
+            <button class="btn btn-primary" data-bs-toggle="collapse"
+                    data-bs-target="#addProposalPayment">
+                + Add Payment
+            </button>
+        </div>
+
+        <div class="row mb-4">
+
+            <div class="col-md-3">
+                <div class="border rounded p-3">
+                    <small>Total Payable (Including 18% GST)</small>
+                    <h5>₹{{ "%.2f"|format(payable_amount) }}</h5>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="border rounded p-3">
+                    <small>Total Received</small>
+                    <h5 class="text-success">₹{{ "%.2f"|format(total_received) }}</h5>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="border rounded p-3">
+                    <small>Balance Due</small>
+                    <h5 class="text-danger">₹{{ "%.2f"|format(balance_due) }}</h5>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="border rounded p-3">
+                    <small>Payment Status</small>
+                    <h5>{{ payment_status }}</h5>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="collapse mb-4" id="addProposalPayment">
+
+            <div class="card card-body bg-light">
+
+                <h5>Add New Payment</h5>
+
+                <form method="POST"
+                      action="{{ url_for('add_proposal_payment', proposal_id=proposal.proposal_id) }}">
+
+                    <div class="row">
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Payment Date</label>
+                            <input type="date" name="payment_date"
+                                   class="form-control" value="{{ today }}"
+                                   required>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Payment Amount</label>
+                            <input type="number" name="payment_amount"
+                                   class="form-control" step="0.01"
+                                   min="0.01" max="{{ balance_due }}"
+                                   required>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Payment Mode</label>
+                            <select name="payment_mode" class="form-control" required>
+                                <option value="">Select Mode</option>
+                                <option>Cash</option>
+                                <option>UPI</option>
+                                <option>Cheque</option>
+                                <option>NEFT</option>
+                                <option>RTGS</option>
+                                <option>IMPS</option>
+                                <option>Bank Transfer</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Transaction Reference</label>
+                            <input type="text" name="transaction_reference"
+                                   class="form-control">
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Collected By</label>
+                            <select name="collected_by" class="form-control" required>
+                                <option value="">Select Employee</option>
+                                {% for employee in employees %}
+                                    <option value="{{ employee.username }}">
+                                        {{ employee.full_name }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="col-md-12 mb-3">
+                            <label class="form-label">Remarks</label>
+                            <textarea name="remarks" class="form-control"
+                                      rows="2"></textarea>
+                        </div>
+
+                    </div>
+
+                    <button type="submit" class="btn btn-success">
+                        Save Payment
+                    </button>
+
+                </form>
+
+            </div>
+
+        </div>
+
+        <h5 class="mb-3">Payment History</h5>
+
+
+            <div class="table-responsive">
+
+                <table class="table table-bordered table-striped">
+
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Amount</th>
+                            <th>Mode</th>
+                            <th>Transaction Reference</th>
+                            <th>Created By</th>
+                            <th>Collected By</th>
+                            <th>Remarks</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for payment in proposal.payment_records|sort(attribute='payment_date', reverse=True) %}
+
+                        <tr>
+                            <td>{{ payment.payment_date }}</td>
+                            <td>₹{{ "%.2f"|format(payment.payment_amount) }}</td>
+                            <td>{{ payment.payment_mode }}</td>
+                            <td>{{ payment.transaction_reference or '-' }}</td>
+                            <td>{{ payment.created_by or '-' }}</td>
+                            <td>{{ payment.collected_by or '-' }}</td>
+                            <td>{{ payment.remarks or '-' }}</td>
+
+                            <td>
+                                <button class="btn btn-sm btn-warning"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#editPayment{{ payment.payment_id }}">
+                                    Edit
+                                </button>
+
+                                <form method="POST"
+                                      action="{{ url_for('delete_proposal_payment', payment_id=payment.payment_id) }}"
+                                      class="d-inline"
+                                      onsubmit="return confirm('Delete this payment record?');">
+
+                                    <button type="submit" class="btn btn-sm btn-danger">
+                                        Delete
+                                    </button>
+
+                                </form>
+                            </td>
+                        </tr>
+
+                        {% else %}
+
+                        <tr>
+                            <td colspan="8" class="text-center">
+                                No payment records found.
+                            </td>
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% for payment in proposal.payment_records %}
+
+            <div class="modal fade" id="editPayment{{ payment.payment_id }}"
+                 tabindex="-1">
+
+                <div class="modal-dialog">
+                    <div class="modal-content">
+
+                        <form method="POST"
+                              action="{{ url_for('edit_proposal_payment', payment_id=payment.payment_id) }}">
+
+                            <div class="modal-header">
+                                <h5 class="modal-title">Edit Payment</h5>
+                                <button type="button" class="btn-close"
+                                        data-bs-dismiss="modal"></button>
+                            </div>
+
+                            <div class="modal-body">
+
+                                <label class="form-label">Payment Date</label>
+                                <input type="date" name="payment_date"
+                                       class="form-control mb-3"
+                                       value="{{ payment.payment_date }}"
+                                       required>
+
+                                <label class="form-label">Payment Amount</label>
+                                <input type="number" name="payment_amount"
+                                       class="form-control mb-3"
+                                       step="0.01" min="0.01"
+                                       value="{{ payment.payment_amount }}"
+                                       required>
+
+                                <label class="form-label">Payment Mode</label>
+                                <select name="payment_mode"
+                                        class="form-control mb-3" required>
+                                    {% for mode in ['Cash', 'UPI', 'Cheque', 'NEFT', 'RTGS', 'IMPS', 'Bank Transfer'] %}
+                                        <option value="{{ mode }}"
+                                            {% if payment.payment_mode == mode %}selected{% endif %}>
+                                            {{ mode }}
+                                        </option>
+                                    {% endfor %}
+                                </select>
+
+                                <label class="form-label">Transaction Reference</label>
+                                <input type="text" name="transaction_reference"
+                                       class="form-control mb-3"
+                                       value="{{ payment.transaction_reference or '' }}">
+
+                                <label class="form-label">Collected By</label>
+                                <select name="collected_by"
+                                        class="form-control mb-3" required>
+                                    <option value="">Select Employee</option>
+                                    {% for employee in employees %}
+                                        <option value="{{ employee.username }}"
+                                            {% if payment.collected_by == employee.username %}selected{% endif %}>
+                                            {{ employee.full_name }}
+                                        </option>
+                                    {% endfor %}
+                                </select>
+
+                                <label class="form-label">Remarks</label>
+                                <textarea name="remarks" class="form-control"
+                                          rows="2">{{ payment.remarks or '' }}</textarea>
+
+                            </div>
+
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary"
+                                        data-bs-dismiss="modal">
+                                    Cancel
+                                </button>
+
+                                <button type="submit" class="btn btn-primary">
+                                    Update Payment
+                                </button>
+                            </div>
+
+                        </form>
+
+                    </div>
+                </div>
+
+            </div>
+
+            {% endfor %}
+
+
+    </div>
+
+    <br>
+
+    <div class="card shadow p-4">
+
         <h4 class="mb-3">
 
             Tracking Details
