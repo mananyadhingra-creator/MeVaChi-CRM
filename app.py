@@ -79,7 +79,7 @@ app.config["SECRET_KEY"] = os.getenv(
 
 if platform.system() == "Windows":
     DATABASE_URL = (
-        "mysql+pymysql://mevachiadmin:MananyaCRM%23123@127.0.0.1:3307/mevachi_crm"
+        "mysql+pymysql://mevachiadmin:MananyaCRM%23123@127.0.0.1:3306/mevachi_crm"
     )
 
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
@@ -1749,10 +1749,9 @@ class Lead(db.Model):
         index=True
     )
 
+    lead_incharge = db.Column(db.String(100), nullable=True)
+
     recent = db.Column(db.Text)
-
-
-
 
 class Meeting(db.Model):
 
@@ -2561,10 +2560,6 @@ class SalesPipeline(db.Model):
     record_owner = db.Column(
         db.String(100)
     )
-
-
-
-
 
 class PaymentHistory(db.Model):
 
@@ -4327,6 +4322,7 @@ def add_lead():
         reference = request.form['reference']
         location = request.form['location']
         phone = request.form['phone']
+        lead_incharge = request.form.get('lead_incharge')
         responses = request.form['responses']
         date_of_1st_followup = (
             datetime.strptime(
@@ -4364,6 +4360,7 @@ def add_lead():
             reference=reference,
             location=location,
             phone=phone,
+            lead_incharge=lead_incharge,
             responses=responses,
             date_of_1st_followup=date_of_1st_followup,
             next_to_call=next_to_call,
@@ -4645,6 +4642,10 @@ def edit_lead(lead_id):
 
         lead.phone = request.form.get(
             'phone'
+        )
+
+        lead.lead_incharge = request.form.get(
+            'lead_incharge'
         )
 
         lead.responses = request.form.get(
@@ -19289,6 +19290,8 @@ def export_leads():
 
             "phone",
 
+            "lead_incharge",
+
             "responses",
 
             "recent"
@@ -19313,6 +19316,8 @@ def export_leads():
 
             "Phone",
 
+            "Lead Incharge",
+
             "Responses",
 
             "Date of 1st Followup",
@@ -19336,6 +19341,8 @@ def export_leads():
             "location",
 
             "phone",
+
+            "lead_incharge",
 
             "responses",
 

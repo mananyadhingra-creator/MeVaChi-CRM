@@ -210,6 +210,19 @@
             <div class="mb-3">
 
                 <label class="form-label">
+                    Lead Incharge
+                </label>
+
+                <input type="text"
+                       name="lead_incharge"
+                       class="form-control"
+                       required>
+
+            </div>
+
+            <div class="mb-3">
+
+                <label class="form-label">
                     Recent Remarks
                 </label>
 
@@ -354,6 +367,8 @@
 
                     <th>Phone</th>
 
+                    <th>Lead Incharge</th>
+
                     <th>Next To Call</th>
 
                     <th>Recent Remarks</th>
@@ -379,6 +394,8 @@
                     <td>{{ lead.location }}</td>
 
                     <td>{{ lead.phone }}</td>
+
+                    <td>{{ lead.lead_incharge or '' }}</td>
 
                     <td>{{ lead.next_to_call }}</td>
 
