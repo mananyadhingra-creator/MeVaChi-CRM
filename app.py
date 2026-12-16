@@ -9629,10 +9629,6 @@ def add_proposal_payment(proposal_id):
         if not payment_mode or not collected_by:
             raise ValueError("Payment Mode and Collected By are required.")
 
-        employee = User.query.filter_by(username=collected_by).first()
-        if not employee:
-            raise ValueError("Please select a valid employee.")
-
         payable, received, balance = get_proposal_payment_summary(proposal)
 
         if payment_amount > balance:
@@ -9687,9 +9683,7 @@ def edit_proposal_payment(payment_id):
         if not payment_mode or not collected_by:
             raise ValueError("Payment Mode and Collected By are required.")
 
-        employee = User.query.filter_by(username=collected_by).first()
-        if not employee:
-            raise ValueError("Please select a valid employee.")
+        
 
         payable, received, balance = get_proposal_payment_summary(
             proposal, exclude_payment_id=payment.payment_id

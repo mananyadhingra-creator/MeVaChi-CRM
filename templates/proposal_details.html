@@ -360,22 +360,14 @@
                             </select>
                         </div>
 
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Transaction Reference</label>
-                            <input type="text" name="transaction_reference"
-                                   class="form-control">
-                        </div>
 
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Collected By</label>
-                            <select name="collected_by" class="form-control" required>
-                                <option value="">Select Employee</option>
-                                {% for employee in employees %}
-                                    <option value="{{ employee.username }}">
-                                        {{ employee.full_name }}
-                                    </option>
-                                {% endfor %}
-                            </select>
+                            <input type="text"
+                                   name="collected_by"
+                                   class="form-control"
+                                   placeholder="Enter employee name"
+                                   required>
                         </div>
 
                         <div class="col-md-12 mb-3">
@@ -408,7 +400,7 @@
                             <th>Date</th>
                             <th>Amount</th>
                             <th>Mode</th>
-                            <th>Transaction Reference</th>
+                            
                             <th>Created By</th>
                             <th>Collected By</th>
                             <th>Remarks</th>
@@ -424,7 +416,6 @@
                             <td>{{ payment.payment_date }}</td>
                             <td>₹{{ "%.2f"|format(payment.payment_amount) }}</td>
                             <td>{{ payment.payment_mode }}</td>
-                            <td>{{ payment.transaction_reference or '-' }}</td>
                             <td>{{ payment.created_by or '-' }}</td>
                             <td>{{ payment.collected_by or '-' }}</td>
                             <td>{{ payment.remarks or '-' }}</td>
@@ -452,7 +443,7 @@
                         {% else %}
 
                         <tr>
-                            <td colspan="8" class="text-center">
+                            <td colspan="7" class="text-center">
                                 No payment records found.
                             </td>
                         </tr>
@@ -508,22 +499,16 @@
                                     {% endfor %}
                                 </select>
 
-                                <label class="form-label">Transaction Reference</label>
-                                <input type="text" name="transaction_reference"
-                                       class="form-control mb-3"
-                                       value="{{ payment.transaction_reference or '' }}">
+
 
                                 <label class="form-label">Collected By</label>
-                                <select name="collected_by"
-                                        class="form-control mb-3" required>
-                                    <option value="">Select Employee</option>
-                                    {% for employee in employees %}
-                                        <option value="{{ employee.username }}"
-                                            {% if payment.collected_by == employee.username %}selected{% endif %}>
-                                            {{ employee.full_name }}
-                                        </option>
-                                    {% endfor %}
-                                </select>
+                                <input type="text"
+                                       name="collected_by"
+                                       class="form-control mb-3"
+                                       placeholder="Enter employee name"
+                                       value="{{ payment.collected_by or '' }}"
+                                       required>
+
 
                                 <label class="form-label">Remarks</label>
                                 <textarea name="remarks" class="form-control"
