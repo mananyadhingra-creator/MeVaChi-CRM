@@ -9765,6 +9765,12 @@ def generate_proposal_advance_receipt(proposal_id):
         get_proposal_payment_summary(proposal)
     )
 
+    if payment.payment_amount is None:
+        flash("Payment amount is missing.", "danger")
+        return redirect(
+            url_for('proposal_details', proposal_id=proposal_id)
+        )
+
     payment_amount = Decimal(str(payment.payment_amount))
     rupees = int(payment_amount)
     paise = int(
@@ -18206,39 +18212,18 @@ def generate_proposal(
     )
 
     total_mvd_cost = (
-
-        proposal.no_of_mvd_units *
-
-        float(
-
-            proposal.per_unit_cost
-
-        )
-
+        (proposal.no_of_mvd_units or 0) *
+        float(proposal.per_unit_cost or 0)
     )
 
     total_cmc_cost = (
-
-        proposal.total_no_of_units *
-
-        float(
-
-            proposal.cmc_cost or 0
-
-        )
-
+        (proposal.total_no_of_units or 0) *
+        float(proposal.cmc_cost or 0)
     )
 
     total_installation_cost = (
-
-        proposal.total_no_of_units *
-
-        float(
-
-            proposal.installation_cost or 0
-
-        )
-
+        (proposal.total_no_of_units or 0) *
+        float(proposal.installation_cost or 0)
     )
 
     total_amount_in_words = (
@@ -18247,7 +18232,7 @@ def generate_proposal(
 
             int(
 
-                proposal.total_amount
+                proposal.total_amount or 0
 
             ),
 
@@ -18275,7 +18260,7 @@ def generate_proposal(
 
             int(
 
-                proposal.final_amount
+                proposal.final_amount or 0
 
             ),
 
@@ -18301,7 +18286,7 @@ def generate_proposal(
 
         num2words(
 
-            proposal.no_of_mvd_units
+            int(proposal.no_of_mvd_units or 0)
 
         )
 
@@ -18329,23 +18314,23 @@ def generate_proposal(
 
         'total_area_sqft':
         indian_format(
-            proposal.total_area_sqft
+            proposal.total_area_sqft or 0
         ),
 
         'no_of_mvd_units':
-        proposal.no_of_mvd_units,
+        proposal.no_of_mvd_units or 0,
 
         'no_of_mvd_units_in_words':
         no_of_mvd_units_in_words,
 
         'total_no_of_units':
-        proposal.total_no_of_units,
+        proposal.total_no_of_units or 0,
 
         'per_unit_cost':
 
         indian_format(
 
-            proposal.per_unit_cost
+            proposal.per_unit_cost or 0
 
         ),
 
@@ -18353,7 +18338,7 @@ def generate_proposal(
 
         indian_format(
 
-            total_cmc_cost
+            total_cmc_cost or 0
 
         ),
 
@@ -18361,36 +18346,31 @@ def generate_proposal(
 
         indian_format(
 
-            total_installation_cost
+            total_installation_cost or 0
 
         ),
 
         'total_mvd_cost':
         indian_format(
-            total_mvd_cost
+            total_mvd_cost or 0
         ),
 
         'cmc_starting_period':
         proposal.cmc_starting_period,
 
-        'per_unit_cost':
-        indian_format(
-            proposal.per_unit_cost
-        ),
-
         'cmc_cost':
         indian_format(
-            proposal.cmc_cost
+            proposal.cmc_cost or 0
         ),
 
         'installation_cost':
         indian_format(
-            proposal.installation_cost
+            proposal.installation_cost or 0
         ),
 
         'total_amount':
         indian_format(
-            proposal.total_amount
+            proposal.total_amount or 0
         ),
 
         'total_amount_in_words':
@@ -18404,7 +18384,7 @@ def generate_proposal(
 
         'final_amount':
         indian_format(
-            proposal.final_amount
+            proposal.final_amount or 0
         ),
 
         'final_amount_in_words':
@@ -18606,7 +18586,7 @@ def generate_proforma(
 
         'per_unit_cost':
         indian_format(
-            proposal.per_unit_cost
+            proposal.per_unit_cost or 0
         ),
 
         'total_mvd_cost':
@@ -18616,17 +18596,18 @@ def generate_proforma(
 
         'cmc_cost':
         indian_format(
-            proposal.cmc_cost
+            proposal.cmc_cost or 0
         ),
+
 
         'installation_cost':
         indian_format(
-            proposal.installation_cost
+            proposal.installation_cost or 0
         ),
 
         'total_installation_cost':
         indian_format(
-            total_installation_cost
+            total_installation_cost or 0
         ),
 
         'total_amount_after_discount':
