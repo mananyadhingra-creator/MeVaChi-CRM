@@ -79,7 +79,7 @@ app.config["SECRET_KEY"] = os.getenv(
 
 if platform.system() == "Windows":
     DATABASE_URL = (
-        "mysql+pymysql://mevachiadmin:MananyaCRM%23123@127.0.0.1:3306/mevachi_crm"
+        "mysql+pymysql://mevachiadmin:MananyaCRM%23123@mevachi-crm-db.mysql.database.azure.com:3306/mevachi_crm"
     )
 
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
@@ -3635,6 +3635,104 @@ def dashboard():
         + len(week_pipeline)
     )
 
+    # ADMIN follow-up summary — based strictly on record_owner.
+    # Service and CMC are intentionally excluded.
+
+    sales_followup_summary = []
+
+    commercials_followup_summary = {
+        'overdue': 0,
+        'today': 0,
+        'tomorrow': 0,
+        'week': 0,
+        'total': 0
+    }
+
+    if session.get('role') == 'ADMIN':
+
+        def owner_followup_counts(owner_usernames):
+
+            counts = {
+                'overdue': 0,
+                'today': 0,
+                'tomorrow': 0,
+                'week': 0,
+                'total': 0
+            }
+
+            if not owner_usernames:
+                return counts
+
+            model_fields = (
+                (Lead, Lead.next_to_call),
+                (Meeting, Meeting.date_to_call_next),
+                (Proposal, Proposal.next_to_call),
+                (SalesPipeline, SalesPipeline.followup_date)
+            )
+
+            for model, date_column in model_fields:
+
+                owner_query = model.query.filter(
+                    model.record_owner.in_(owner_usernames),
+                    date_column.isnot(None),
+                    date_column <= today + timedelta(days=7)
+                )
+
+                counts['overdue'] += owner_query.filter(
+                    date_column < today
+                ).count()
+
+                counts['today'] += owner_query.filter(
+                    date_column == today
+                ).count()
+
+                counts['tomorrow'] += owner_query.filter(
+                    date_column == today + timedelta(days=1)
+                ).count()
+
+                counts['week'] += owner_query.filter(
+                    date_column > today + timedelta(days=1)
+                ).count()
+
+            counts['total'] = (
+                counts['overdue']
+                + counts['today']
+                + counts['tomorrow']
+                + counts['week']
+            )
+
+            return counts
+
+        sales_users = User.query.filter_by(
+            role='SALES'
+        ).order_by(
+            User.full_name.asc(),
+            User.username.asc()
+        ).all()
+
+        for sales_user in sales_users:
+
+            counts = owner_followup_counts([
+                sales_user.username
+            ])
+
+            sales_followup_summary.append({
+                'name': sales_user.full_name or sales_user.username,
+                'username': sales_user.username,
+                **counts
+            })
+
+        commercial_usernames = [
+            user.username
+            for user in User.query.filter_by(
+                role='COMMERCIALS'
+            ).all()
+        ]
+
+        commercials_followup_summary = owner_followup_counts(
+            commercial_usernames
+        )
+
     services_due = len(service_due_clients)
 
     cmc_due = len(cmc_due_clients)
@@ -4056,6 +4154,8 @@ def dashboard():
         today_count=today_count,
         tomorrow_count=tomorrow_count,
         week_count=week_count,
+        sales_followup_summary=sales_followup_summary,
+        commercials_followup_summary=commercials_followup_summary,
         service_due_clients=service_due_clients,
         cmc_due_clients=cmc_due_clients,
         services_due=services_due,
@@ -17139,61 +17239,106 @@ def tasks():
 
     week_end = today + timedelta(days=7)
 
-    if session.get('role') == 'SALES':
 
-        lead_base = Lead.query.filter(
-            Lead.record_owner == session['username']
-        )
+    # ADMIN: show only owner-wise follow-up summaries.
+    if session.get('role') == 'ADMIN':
 
-        meeting_base = Meeting.query.filter(
-            Meeting.record_owner == session['username']
-        )
+        def owner_followup_counts(owner_usernames):
 
-        proposal_base = Proposal.query.filter(
-            Proposal.record_owner == session['username']
-        )
+            counts = {
+                'overdue': 0,
+                'today': 0,
+                'tomorrow': 0,
+                'week': 0,
+                'total': 0
+            }
 
-        pipeline_base = SalesPipeline.query.filter(
-            SalesPipeline.record_owner == session['username']
-        )
+            if not owner_usernames:
+                return counts
 
-    elif session.get('role') == 'COMMERCIALS':
+            model_fields = (
+                (Lead, Lead.next_to_call),
+                (Meeting, Meeting.date_to_call_next),
+                (Proposal, Proposal.next_to_call),
+                (SalesPipeline, SalesPipeline.followup_date)
+            )
 
-        commercial_users = User.query.filter_by(
-            role='COMMERCIALS'
+            for model, date_column in model_fields:
+
+                owner_query = model.query.filter(
+                    model.record_owner.in_(owner_usernames),
+                    date_column.isnot(None),
+                    date_column <= week_end
+                )
+
+                counts['overdue'] += owner_query.filter(
+                    date_column < today
+                ).count()
+
+                counts['today'] += owner_query.filter(
+                    date_column == today
+                ).count()
+
+                counts['tomorrow'] += owner_query.filter(
+                    date_column == tomorrow
+                ).count()
+
+                counts['week'] += owner_query.filter(
+                    date_column > tomorrow
+                ).count()
+
+            counts['total'] = (
+                counts['overdue']
+                + counts['today']
+                + counts['tomorrow']
+                + counts['week']
+            )
+
+            return counts
+
+        sales_followup_summary = []
+
+        sales_users = User.query.filter_by(
+            role='SALES'
+        ).order_by(
+            User.full_name.asc(),
+            User.username.asc()
         ).all()
 
-        usernames = [
+        for sales_user in sales_users:
+
+            counts = owner_followup_counts([
+                sales_user.username
+            ])
+
+            sales_followup_summary.append({
+                'name': sales_user.full_name or sales_user.username,
+                'username': sales_user.username,
+                **counts
+            })
+
+        commercial_usernames = [
             user.username
-            for user in commercial_users
+            for user in User.query.filter_by(
+                role='COMMERCIALS'
+            ).all()
         ]
 
-        lead_base = Lead.query.filter(
-            Lead.record_owner.in_(usernames)
+        commercials_followup_summary = owner_followup_counts(
+            commercial_usernames
         )
 
-        meeting_base = Meeting.query.filter(
-            Meeting.record_owner.in_(usernames)
+        return render_template(
+            'tasks.html',
+            today=today,
+            sales_followup_summary=sales_followup_summary,
+            commercials_followup_summary=commercials_followup_summary
         )
 
-        proposal_base = Proposal.query.filter(
-            Proposal.record_owner.in_(usernames)
-        )
-
-        pipeline_base = SalesPipeline.query.filter(
-            SalesPipeline.record_owner.in_(usernames)
-        )
-
-    else:
-
-        lead_base = Lead.query
-
-        meeting_base = Meeting.query
-
-        proposal_base = Proposal.query
-
-        pipeline_base = SalesPipeline.query
-
+    lead_base, meeting_base, proposal_base, pipeline_base, _, _ = get_role_queries(
+        session['username'],
+        session['role']
+    )
 
     overdue_leads = lead_base.filter(
         Lead.next_to_call < today

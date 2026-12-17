@@ -53,6 +53,93 @@
 
     </div>
 
+
+    {% if session['role'] == 'ADMIN' %}
+
+    <div class="card shadow-sm mb-4">
+
+        <div class="card-header fw-bold">
+            Sales Follow-ups — Employee-wise
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+
+                <thead>
+                    <tr>
+                        <th>Employee</th>
+                        <th>Overdue</th>
+                        <th>Today</th>
+                        <th>Tomorrow</th>
+                        <th>This Week</th>
+                        <th>Total</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for employee in sales_followup_summary %}
+                    <tr>
+                        <td>{{ employee.name }}</td>
+                        <td>{{ employee.overdue }}</td>
+                        <td>{{ employee.today }}</td>
+                        <td>{{ employee.tomorrow }}</td>
+                        <td>{{ employee.week }}</td>
+                        <td class="fw-bold">{{ employee.total }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            No Sales employees found.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+
+            </table>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm mb-4">
+
+        <div class="card-header fw-bold">
+            Commercials Follow-ups — Combined
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+
+                <thead>
+                    <tr>
+                        <th>Team</th>
+                        <th>Overdue</th>
+                        <th>Today</th>
+                        <th>Tomorrow</th>
+                        <th>This Week</th>
+                        <th>Total</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    <tr>
+                        <td>Commercials Team</td>
+                        <td>{{ commercials_followup_summary.overdue }}</td>
+                        <td>{{ commercials_followup_summary.today }}</td>
+                        <td>{{ commercials_followup_summary.tomorrow }}</td>
+                        <td>{{ commercials_followup_summary.week }}</td>
+                        <td class="fw-bold">
+                            {{ commercials_followup_summary.total }}
+                        </td>
+                    </tr>
+                </tbody>
+
+            </table>
+        </div>
+
+    </div>
+
+    {% else %}
+
     <!-- OVERDUE -->
 
     <div class="card shadow-sm mb-4 mevachi-followup-card">
@@ -1168,7 +1255,7 @@
         </ul>
 
     </div>
-
+    {% endif %}
 </div>
 
 

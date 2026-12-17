@@ -173,6 +173,33 @@
 
     <div class="row g-3 mevachi-kpi-row">
 
+        {% if session['role'] == 'ADMIN' %}
+
+        <div class="col-lg-4 col-md-4 col-sm-6">
+
+            <a href="{{ url_for('tasks') }}"
+               style="text-decoration:none; color:inherit;">
+
+                <div class="card text-center small-stat-card">
+
+                    <div class="card-body">
+
+                        <h5>
+                            <i class="bi bi-calendar-check me-1"></i>
+                            Followups
+                        </h5>
+
+                        <h4>{{ overdue_count + today_count }}</h4>
+
+                    </div>
+
+                </div>
+
+            </a>
+
+        </div>
+
+        {% endif %}
         {% if session['role'] == 'COMMERCIALS' %}
 
         <div class="col-lg-4 col-md-4 col-sm-6">
