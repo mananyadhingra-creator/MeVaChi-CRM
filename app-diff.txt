@@ -1,0 +1,15 @@
+﻿diff --git a/app.py b/app.py
+index f67d63b..3c1b251 100644
+--- a/app.py
++++ b/app.py
+@@ -2562,10 +2562,6 @@ class SalesPipeline(db.Model):
+         db.String(100)
+     )
+ 
+-
+-
+-
+-
+ class PaymentHistory(db.Model):
+ 
+     __tablename__ = 'payment_history'
