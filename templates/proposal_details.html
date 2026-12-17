@@ -279,6 +279,186 @@
 
     <div class="card shadow p-4">
 
+        <h4 class="mb-3">
+
+            Tracking Details
+
+        </h4>
+
+        <div class="table-responsive">
+
+        <table class="table table-bordered">
+
+            <tr>
+                <th>Date Of Proposal Sent</th>
+                <td>{{ proposal.date_of_proposal_sent }}</td>
+            </tr>
+
+            <tr>
+                <th>Proposal Prepared By</th>
+                <td>{{ proposal.proposal_prepared_by }}</td>
+            </tr>
+
+            <tr>
+                <th>Proposal Shared By</th>
+                <td>{{ proposal.proposal_shared_by }}</td>
+            </tr>
+
+            <tr>
+                <th>Status</th>
+                <td>{{ proposal.status }}</td>
+            </tr>
+
+            <tr>
+                <th>Date Of Last Followup</th>
+                <td>{{ proposal.date_of_last_followup }}</td>
+            </tr>
+
+            <tr>
+                <th>Next To Call</th>
+                <td>{{ proposal.next_to_call }}</td>
+            </tr>
+
+            <tr>
+                <th>Next Action</th>
+                <td>{{ proposal.next_action }}</td>
+            </tr>
+
+            <tr>
+                <th>Remarks</th>
+                <td>{{ proposal.remarks }}</td>
+            </tr>
+
+        </table>
+
+        </div>
+
+    </div>
+
+    <br>
+
+    <div class="card shadow-sm mt-4">
+
+        <div class="card-header">
+
+            <h5>
+
+                Proposal Files
+
+            </h5>
+
+        </div>
+
+        <div class="card-body">
+
+            {% if proposal.files %}
+
+            <div class="table-responsive">
+
+            <table class="table table-bordered">
+
+                <thead>
+
+                    <tr>
+
+                        <th>
+
+                            File Name
+
+                        </th>
+
+                        <th>
+
+                            Action
+
+                        </th>
+
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                {% for file in proposal.files %}
+
+                    <tr>
+
+                        <td>
+
+                            {{ file.file_name }}
+
+                        </td>
+
+                        <td>
+
+                            <a
+
+                            href="{{ url_for(
+
+                                'static',
+
+                                filename=file.file_path
+
+                            ) }}"
+
+                            target="_blank"
+
+                            class="btn btn-outline-primary btn-sm mevachi-icon-btn" title="View" aria-label="View"><i class="bi bi-eye"></i></a>
+
+                            <a
+
+                            href="{{ url_for(
+
+                                'static',
+
+                                filename=file.file_path
+
+                            ) }}"
+
+                            download
+
+                            class="btn btn-outline-success btn-sm mevachi-icon-btn" title="Download" aria-label="Download"><i class="bi bi-download"></i></a>
+
+                            <a
+
+                            href="/delete-proposal-file/{{ file.file_id }}"
+
+                            class="btn btn-outline-danger btn-sm mevachi-icon-btn" title="Delete" aria-label="Delete" onclick="return confirm(
+
+                            'Delete this file?'
+
+                            )"><i class="bi bi-trash"></i></a>
+
+                        </td>
+
+                    </tr>
+
+                {% endfor %}
+
+                </tbody>
+
+            </table>
+
+            </div>
+
+            {% else %}
+
+            <div class="alert alert-warning">
+
+                No files uploaded.
+
+            </div>
+
+            {% endif %}
+
+        </div>
+
+    </div>
+
+    <br>
+
+    <div class="card shadow p-4">
+
         <div class="d-flex justify-content-between align-items-center mb-3">
             <h4 class="mb-0">Payment Tracking</h4>
 
@@ -624,185 +804,6 @@
             {% endfor %}
     <br>
 
-    <div class="card shadow p-4">
-
-        <h4 class="mb-3">
-
-            Tracking Details
-
-        </h4>
-
-        <div class="table-responsive">
-
-        <table class="table table-bordered">
-
-            <tr>
-                <th>Date Of Proposal Sent</th>
-                <td>{{ proposal.date_of_proposal_sent }}</td>
-            </tr>
-
-            <tr>
-                <th>Proposal Prepared By</th>
-                <td>{{ proposal.proposal_prepared_by }}</td>
-            </tr>
-
-            <tr>
-                <th>Proposal Shared By</th>
-                <td>{{ proposal.proposal_shared_by }}</td>
-            </tr>
-
-            <tr>
-                <th>Status</th>
-                <td>{{ proposal.status }}</td>
-            </tr>
-
-            <tr>
-                <th>Date Of Last Followup</th>
-                <td>{{ proposal.date_of_last_followup }}</td>
-            </tr>
-
-            <tr>
-                <th>Next To Call</th>
-                <td>{{ proposal.next_to_call }}</td>
-            </tr>
-
-            <tr>
-                <th>Next Action</th>
-                <td>{{ proposal.next_action }}</td>
-            </tr>
-
-            <tr>
-                <th>Remarks</th>
-                <td>{{ proposal.remarks }}</td>
-            </tr>
-
-        </table>
-
-        </div>
-
-    </div>
-
-    <br>
-
-    <div class="card shadow-sm mt-4">
-
-        <div class="card-header">
-
-            <h5>
-
-                Proposal Files
-
-            </h5>
-
-        </div>
-
-        <div class="card-body">
-
-            {% if proposal.files %}
-
-            <div class="table-responsive">
-
-            <table class="table table-bordered">
-
-                <thead>
-
-                    <tr>
-
-                        <th>
-
-                            File Name
-
-                        </th>
-
-                        <th>
-
-                            Action
-
-                        </th>
-
-                    </tr>
-
-                </thead>
-
-                <tbody>
-
-                {% for file in proposal.files %}
-
-                    <tr>
-
-                        <td>
-
-                            {{ file.file_name }}
-
-                        </td>
-
-                        <td>
-
-                            <a
-
-                            href="{{ url_for(
-
-                                'static',
-
-                                filename=file.file_path
-
-                            ) }}"
-
-                            target="_blank"
-
-                            class="btn btn-outline-primary btn-sm mevachi-icon-btn" title="View" aria-label="View"><i class="bi bi-eye"></i></a>
-
-                            <a
-
-                            href="{{ url_for(
-
-                                'static',
-
-                                filename=file.file_path
-
-                            ) }}"
-
-                            download
-
-                            class="btn btn-outline-success btn-sm mevachi-icon-btn" title="Download" aria-label="Download"><i class="bi bi-download"></i></a>
-
-                            <a
-
-                            href="/delete-proposal-file/{{ file.file_id }}"
-
-                            class="btn btn-outline-danger btn-sm mevachi-icon-btn" title="Delete" aria-label="Delete" onclick="return confirm(
-
-                            'Delete this file?'
-
-                            )"><i class="bi bi-trash"></i></a>
-
-                        </td>
-
-                    </tr>
-
-                {% endfor %}
-
-                </tbody>
-
-            </table>
-
-            </div>
-
-            {% else %}
-
-            <div class="alert alert-warning">
-
-                No files uploaded.
-
-            </div>
-
-            {% endif %}
-
-        </div>
-
-    </div>
-
-    <br>
 
     <div class="mevachi-generator-actions">
 
