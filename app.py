@@ -3119,6 +3119,45 @@ class Complaint(db.Model):
         backref='complaints'
     )
 
+class CMCRecord(db.Model):
+
+    __tablename__ = 'cmc_records'
+
+    cmc_record_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey('client.client_id'),
+        nullable=False,
+        index=True
+    )
+
+    cmc_date = db.Column(
+        db.Date,
+        nullable=False,
+        index=True
+    )
+
+    cmc_amount = db.Column(
+        db.Numeric(12, 2),
+        nullable=False
+    )
+
+    remark = db.Column(
+        db.Text
+    )
+
+    record_owner = db.Column(
+        db.String(100)
+    )
+
+    client = db.relationship(
+        'Client',
+        backref='cmc_records'
+    )
 
 class CompletedTask(db.Model):
 
@@ -14103,6 +14142,13 @@ def client_services(client_id):
         Complaint.complaint_id.desc()
     ).all()
 
+    cmc_records = CMCRecord.query.filter_by(
+        client_id=client_id
+    ).order_by(
+        CMCRecord.cmc_date.desc(),
+        CMCRecord.cmc_record_id.desc()
+    ).all()
+
     return render_template(
 
         'client_services.html',
@@ -14114,6 +14160,8 @@ def client_services(client_id):
         complaints=complaints,
 
         service_count=service_count,
+
+        cmc_records=cmc_records,
 
         admin_view=session.get(
             'role'
@@ -14748,6 +14796,151 @@ def delete_complaint(complaint_id):
     except Exception:
         db.session.rollback()
         flash('Unable to delete complaint. Please try again.')
+
+    return redirect(url_for(
+        'client_services',
+        client_id=client_id
+    ))
+
+@app.route('/add-cmc-record/<int:client_id>', methods=['POST'])
+def add_cmc_record(client_id):
+
+    if not has_access('ADMIN', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    Client.query.get_or_404(client_id)
+
+    try:
+
+        raw_date = request.form.get('cmc_date', '').strip()
+        raw_amount = request.form.get('cmc_amount', '').strip()
+        remark = request.form.get('remark', '').strip()
+
+        if not raw_date:
+            flash('Please select a CMC date.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        if not raw_amount:
+            flash('Please enter the CMC amount.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        cmc_date = datetime.strptime(
+            raw_date,
+            '%Y-%m-%d'
+        ).date()
+
+        cmc_amount = float(raw_amount)
+
+        if cmc_amount < 0:
+            flash('CMC amount cannot be negative.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        cmc_record = CMCRecord(
+            client_id=client_id,
+            cmc_date=cmc_date,
+            cmc_amount=cmc_amount,
+            remark=remark,
+            record_owner=session.get('username')
+        )
+
+        db.session.add(cmc_record)
+        db.session.flush()
+
+        log_activity(
+            'CMC',
+            cmc_record.cmc_record_id,
+            'CREATED'
+        )
+
+        db.session.commit()
+        flash('CMC record added successfully.')
+
+    except Exception:
+        db.session.rollback()
+        flash('Unable to add CMC record. Please try again.')
+
+    return redirect(url_for('client_services', client_id=client_id))
+
+
+@app.route('/edit-cmc-record/<int:cmc_record_id>', methods=['POST'])
+def edit_cmc_record(cmc_record_id):
+
+    if not has_access('ADMIN', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    cmc_record = CMCRecord.query.get_or_404(cmc_record_id)
+    client_id = cmc_record.client_id
+
+    try:
+
+        raw_date = request.form.get('cmc_date', '').strip()
+        raw_amount = request.form.get('cmc_amount', '').strip()
+        remark = request.form.get('remark', '').strip()
+
+        if not raw_date:
+            flash('Please select a CMC date.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        if not raw_amount:
+            flash('Please enter the CMC amount.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        cmc_date = datetime.strptime(
+            raw_date,
+            '%Y-%m-%d'
+        ).date()
+
+        cmc_amount = float(raw_amount)
+
+        if cmc_amount < 0:
+            flash('CMC amount cannot be negative.')
+            return redirect(url_for('client_services', client_id=client_id))
+
+        cmc_record.cmc_date = cmc_date
+        cmc_record.cmc_amount = cmc_amount
+        cmc_record.remark = remark
+
+        log_activity(
+            'CMC',
+            cmc_record.cmc_record_id,
+            'UPDATED'
+        )
+
+        db.session.commit()
+        flash('CMC record updated successfully.')
+
+    except Exception:
+        db.session.rollback()
+        flash('Unable to update CMC record. Please try again.')
+
+    return redirect(url_for('client_services', client_id=client_id))
+
+
+@app.route('/delete-cmc-record/<int:cmc_record_id>', methods=['POST'])
+def delete_cmc_record(cmc_record_id):
+
+    if not has_access('ADMIN', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    cmc_record = CMCRecord.query.get_or_404(cmc_record_id)
+    client_id = cmc_record.client_id
+
+    try:
+        db.session.delete(cmc_record)
+        db.session.flush()
+
+        log_activity(
+            'CMC',
+            cmc_record_id,
+            'DELETED'
+        )
+
+        db.session.commit()
+        flash('CMC record deleted successfully.')
+
+    except Exception:
+        db.session.rollback()
+        flash('Unable to delete CMC record. Please try again.')
 
     return redirect(url_for(
         'client_services',

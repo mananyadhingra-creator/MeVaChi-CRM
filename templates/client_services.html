@@ -415,6 +415,181 @@
 
     </div>
 
+    <!-- CMC RECORDS -->
+
+    <div class="card shadow p-4 mb-4">
+
+        <div class="d-flex justify-content-between align-items-center mb-3">
+
+            <h4 class="mb-0">CMC Records</h4>
+
+            <button type="button"
+                    class="btn btn-dark"
+                    data-bs-toggle="collapse"
+                    data-bs-target="#addCMCRecordForm">
+                + Add CMC Record
+            </button>
+
+        </div>
+
+        <div class="collapse mb-4" id="addCMCRecordForm">
+
+            <form method="POST"
+                  action="{{ url_for('add_cmc_record', client_id=client.client_id) }}">
+
+                <div class="row">
+
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label">Date</label>
+                        <input type="date"
+                               name="cmc_date"
+                               class="form-control"
+                               required>
+                    </div>
+
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label">CMC Amount</label>
+                        <input type="number"
+                               name="cmc_amount"
+                               class="form-control"
+                               step="0.01"
+                               min="0"
+                               required>
+                    </div>
+
+                    <div class="col-md-12 mb-3">
+                        <label class="form-label">Remark</label>
+                        <textarea name="remark"
+                                  class="form-control"
+                                  rows="3"></textarea>
+                    </div>
+
+                </div>
+
+                <button type="submit" class="btn btn-success">
+                    Save CMC Record
+                </button>
+
+            </form>
+
+        </div>
+
+        <div class="table-responsive">
+
+            <table class="table table-bordered table-striped">
+
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>CMC Amount</th>
+                        <th>Remark</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for cmc_record in cmc_records %}
+
+                    <tr>
+
+                        <td>{{ cmc_record.cmc_date }}</td>
+
+                        <td>{{ cmc_record.cmc_amount }}</td>
+
+                        <td>{{ cmc_record.remark or '-' }}</td>
+
+                        <td>
+
+                            <button type="button"
+                                    class="btn btn-outline-warning btn-sm"
+                                    data-bs-toggle="collapse"
+                                    data-bs-target="#editCMCRecord{{ cmc_record.cmc_record_id }}">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+
+                            <form method="POST"
+                                  action="{{ url_for('delete_cmc_record', cmc_record_id=cmc_record.cmc_record_id) }}"
+                                  class="d-inline"
+                                  onsubmit="return confirm('Delete this CMC record?')">
+
+                                <button type="submit"
+                                        class="btn btn-outline-danger btn-sm">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+
+                            </form>
+
+                        </td>
+
+                    </tr>
+
+                    <tr class="collapse" id="editCMCRecord{{ cmc_record.cmc_record_id }}">
+
+                        <td colspan="4">
+
+                            <form method="POST"
+                                  action="{{ url_for('edit_cmc_record', cmc_record_id=cmc_record.cmc_record_id) }}">
+
+                                <div class="row">
+
+                                    <div class="col-md-4 mb-2">
+                                        <label class="form-label">Date</label>
+                                        <input type="date"
+                                               name="cmc_date"
+                                               class="form-control"
+                                               value="{{ cmc_record.cmc_date }}"
+                                               required>
+                                    </div>
+
+                                    <div class="col-md-4 mb-2">
+                                        <label class="form-label">CMC Amount</label>
+                                        <input type="number"
+                                               name="cmc_amount"
+                                               class="form-control"
+                                               step="0.01"
+                                               min="0"
+                                               value="{{ cmc_record.cmc_amount }}"
+                                               required>
+                                    </div>
+
+                                    <div class="col-md-12 mb-2">
+                                        <label class="form-label">Remark</label>
+                                        <textarea name="remark"
+                                                  class="form-control"
+                                                  rows="2">{{ cmc_record.remark or '' }}</textarea>
+                                    </div>
+
+                                </div>
+
+                                <button type="submit" class="btn btn-success btn-sm">
+                                    Update CMC Record
+                                </button>
+
+                            </form>
+
+                        </td>
+
+                    </tr>
+
+                    {% else %}
+
+                    <tr>
+                        <td colspan="4" class="text-center text-muted">
+                            No CMC records recorded for this client.
+                        </td>
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
     <!-- ACTION BUTTONS -->
 
     <div class="mb-4">
