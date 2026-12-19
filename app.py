@@ -13622,6 +13622,101 @@ def add_client():
 
     )
 
+@app.route('/export-clients')
+def export_clients():
+
+    if not has_access('ADMIN', 'COMMERCIALS'):
+        return redirect(url_for('dashboard'))
+
+    scope = request.args.get('scope', 'all')
+    search = request.args.get('search', '').strip()
+
+    query = Client.query
+
+    if scope == 'filtered' and search:
+        query = query.filter(
+            or_(
+                Client.client_name.ilike(f'%{search}%'),
+                Client.property_type.ilike(f'%{search}%'),
+                Client.nearest_metrostation.ilike(f'%{search}%'),
+                Client.mail_id.ilike(f'%{search}%'),
+                Client.state.ilike(f'%{search}%'),
+                Client.mobile_no.ilike(f'%{search}%'),
+                Client.product.ilike(f'%{search}%'),
+                Client.filter_colour.ilike(f'%{search}%'),
+                Client.remark.ilike(f'%{search}%')
+            )
+        )
+
+    clients = query.order_by(Client.client_name.asc()).all()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Client Records'
+
+    columns = list(Client.__table__.columns)
+
+    headers = [
+        column.name.replace('_', ' ').title()
+        for column in columns
+    ]
+
+    ws.append(headers)
+
+    for client in clients:
+        row = []
+
+        for column in columns:
+            value = getattr(client, column.name)
+
+            if value is not None and hasattr(value, 'as_tuple'):
+                value = float(value)
+
+            # Prevent spreadsheet formula execution from text fields.
+            if isinstance(value, str) and value.startswith(
+                ('=', '+', '-', '@')
+            ):
+                value = "'" + value
+
+            row.append(value)
+
+        ws.append(row)
+
+    ws.freeze_panes = 'A2'
+    ws.auto_filter.ref = ws.dimensions
+
+    for cell in ws[1]:
+        cell.font = cell.font.copy(bold=True)
+
+    for column_cells in ws.columns:
+        max_length = max(
+            len(str(cell.value or ''))
+            for cell in column_cells
+        )
+        ws.column_dimensions[
+            column_cells[0].column_letter
+        ].width = min(max_length + 2, 35)
+
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    filename = (
+        'All_Client_Records.xlsx'
+        if scope == 'all'
+        else 'Filtered_Client_Records.xlsx'
+    )
+
+    return send_file(
+        output,
+        as_attachment=True,
+        download_name=filename,
+        mimetype=(
+            'application/vnd.openxmlformats-officedocument.'
+            'spreadsheetml.sheet'
+        )
+    )
+
 @app.route('/client/<int:client_id>')
 def client_details(client_id):
     if not has_access(

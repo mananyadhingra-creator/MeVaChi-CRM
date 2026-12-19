@@ -820,9 +820,24 @@
                 Clear
             </a>
         </div>
+
     </form>
 
+    <div class="mb-3">
+
+        <a id="exportClientBtn"
+           href="{{ url_for('export_clients', scope='all') }}"
+           class="btn btn-outline-success">
+
+            <i class="bi bi-file-earmark-excel"></i>
+            Export to Excel
+
+        </a>
+
+    </div>
+
     <div class="table-responsive">
+
 
     <table class="table table-bordered table-striped">
 
