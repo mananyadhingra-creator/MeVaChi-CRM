@@ -1,0 +1,743 @@
+﻿
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>WhatsApp Inbox | MeVaChi CRM</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+          rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: #f5f7fb;
+            color: #263445;
+        }
+
+        .page-header {
+            background: white;
+            padding: 20px 28px;
+            border-bottom: 1px solid #e9edf2;
+        }
+
+        .page-title {
+            font-size: 23px;
+            font-weight: 700;
+            margin: 0;
+        }
+
+        .inbox-container {
+            padding: 24px;
+        }
+
+        .inbox-card {
+            background: white;
+            border: 1px solid #e9edf2;
+            border-radius: 14px;
+            overflow: hidden;
+            min-height: 650px;
+        }
+
+        .conversation-panel {
+            border-right: 1px solid #e9edf2;
+            min-height: 650px;
+        }
+
+        .panel-heading {
+            padding: 20px;
+            border-bottom: 1px solid #e9edf2;
+        }
+
+        .conversation-empty {
+            padding: 55px 20px;
+            text-align: center;
+            color: #8995a5;
+        }
+
+        .conversation-empty i {
+            font-size: 38px;
+            color: #aab5c2;
+        }
+
+        .chat-panel {
+            min-height: 650px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 30px;
+        }
+
+        .chat-placeholder i {
+            font-size: 58px;
+            color: #b5c1cd;
+        }
+
+        .details-panel {
+            border-left: 1px solid #e9edf2;
+            padding: 22px;
+        }
+
+        .status-pill {
+            background: #fff5dc;
+            color: #956500;
+            padding: 6px 11px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .info-box {
+            background: #f7f9fc;
+            border-radius: 10px;
+            padding: 14px;
+            margin-top: 16px;
+        }
+
+        @media(max-width: 768px) {
+            .inbox-container {
+                padding: 12px;
+            }
+
+            .conversation-panel {
+                border-right: none;
+                border-bottom: 1px solid #e9edf2;
+            }
+
+            .details-panel {
+                border-left: none;
+                border-top: 1px solid #e9edf2;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="page-header">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+
+            <div>
+                <a href="{{ url_for('dashboard') }}"
+                   class="btn btn-dark btn-sm">
+
+                    <i class="bi bi-arrow-left me-1"></i>
+                    Back to Dashboard
+
+                </a>
+
+                <h1 class="page-title mt-2">
+                    <i class="bi bi-whatsapp text-success"></i>
+                    WhatsApp Inbox
+                </h1>
+
+                <p class="text-muted small mb-0">
+                    Manage customer conversations from one place.
+                </p>
+            </div>
+
+            <span class="status-pill">
+                <i class="bi bi-clock-history"></i>
+                API Connection Pending
+            </span>
+
+        </div>
+    </div>
+
+    <div class="container-fluid inbox-container">
+
+        <div class="inbox-card">
+
+            <div class="row g-0">
+
+                <!-- CONVERSATION LIST -->
+
+                <div class="col-lg-3 col-md-4 conversation-panel">
+
+                    <div class="panel-heading">
+
+                        <h5 class="fw-bold mb-3">
+                            Conversations
+                        </h5>
+
+                        <input
+                            type="text"
+                            class="form-control"
+                            placeholder="Search conversations..."
+                            disabled
+                        >
+
+                        <div class="d-flex gap-2 mt-3 flex-wrap">
+
+                            <span class="badge text-bg-light">
+                                All
+                            </span>
+
+                            <span class="badge text-bg-light">
+                                Unassigned
+                            </span>
+
+                            <span class="badge text-bg-light">
+                                Open
+                            </span>
+
+                        </div>
+
+                    </div>
+
+                    <div class="conversation-list">
+
+                        {% if conversations %}
+
+                            {% for conversation in conversations %}
+
+                                <div class="p-3 border-bottom">
+
+                                    <div class="d-flex justify-content-between align-items-start">
+
+                                        <a href="{{ url_for('whatsapp_inbox', conversation_id=conversation.conversation_id) }}"
+                                           class="text-decoration-none text-dark fw-semibold">
+
+                                            {{ conversation.display_name or 'Unknown Customer' }}
+
+                                        </a>
+
+                                        <span class="badge text-bg-light">
+                                            {{ conversation.status }}
+                                        </span>
+
+                                    </div>
+
+                                    <div class="mt-2">
+
+                                        <a href="tel:{{ conversation.phone_e164 }}"
+                                           class="small text-success text-decoration-none">
+
+                                            <i class="bi bi-telephone-fill me-1"></i>
+                                            {{ conversation.phone_e164 }}
+
+                                        </a>
+
+                                    </div>
+
+                                    <div class="small text-muted mt-2">
+                                        {{ conversation.last_message_at.strftime('%d %b, %I:%M %p') if conversation.last_message_at else 'New conversation' }}
+                                    </div>
+
+                                </div>
+
+                            {% endfor %}
+
+                        {% else %}
+
+                            <div class="conversation-empty">
+
+                                <i class="bi bi-chat-square-text"></i>
+
+                                <h6 class="fw-semibold mt-3">
+                                    No conversations yet
+                                </h6>
+
+                                <p class="small mb-0">
+                                    Customer messages will appear here once received.
+                                </p>
+
+                            </div>
+
+                        {% endif %}
+
+                    </div>
+
+                </div>
+
+                <!-- CHAT WINDOW -->
+
+                <div class="col-lg-6 col-md-8">
+
+                    {% if selected_conversation %}
+
+                        <div class="d-flex flex-column" style="height:650px;">
+
+                            <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+
+                                <div>
+                                    <h6 class="fw-bold mb-1">
+                                        {{ selected_conversation.display_name or 'Unknown Customer' }}
+                                    </h6>
+
+                                    <a href="tel:{{ selected_conversation.phone_e164 }}"
+                                       class="small text-success text-decoration-none">
+                                        <i class="bi bi-telephone-fill me-1"></i>
+                                        {{ selected_conversation.phone_e164 }}
+                                    </a>
+                                </div>
+
+                                <span class="badge text-bg-light">
+                                    {{ selected_conversation.status }}
+                                </span>
+
+                            </div>
+
+                            <div class="flex-grow-1 p-3"
+                                 style="overflow-y:auto;background:#f5f7fb;">
+
+                                {% if messages %}
+
+                                    {% for message in messages %}
+
+                                        <div class="d-flex mb-3
+                                            {% if message.direction == 'OUTGOING' %}justify-content-end{% else %}justify-content-start{% endif %}">
+
+                                            <div class="p-3 rounded-3 shadow-sm"
+                                                 style="max-width:75%;background:{% if message.direction == 'OUTGOING' %}#dcf8c6{% else %}white{% endif %};">
+
+                                                <div class="small">
+                                                    {{ message.body or ('Media message: ' ~ message.message_type) }}
+                                                </div>
+
+                                                <div class="text-muted mt-2"
+                                                     style="font-size:10px;">
+                                                    {{ message.created_at.strftime('%d %b, %I:%M %p') if message.created_at else '' }}
+                                                    Â· {{ message.delivery_status }}
+                                                </div>
+
+                                            </div>
+
+                                        </div>
+
+                                    {% endfor %}
+
+                                {% else %}
+
+                                    <div class="text-center text-muted py-5">
+                                        <i class="bi bi-chat-dots"
+                                           style="font-size:35px;"></i>
+
+                                        <p class="small mt-3">
+                                            No messages in this conversation yet.
+                                        </p>
+                                    </div>
+
+                                {% endif %}
+
+                            </div>
+
+                            <div class="p-3 border-top bg-white">
+
+                                {% if selected_conversation.handling_mode == 'HUMAN' %}
+
+                                    <form method="POST"
+                                          action="{{ url_for('whatsapp_send_message', conversation_id=selected_conversation.conversation_id) }}">
+
+                                        <input type="hidden"
+                                               name="csrf_token"
+                                               value="{{ csrf_token() }}">
+
+                                        <div class="input-group">
+
+                                            <textarea
+                                                name="message"
+                                                class="form-control"
+                                                rows="2"
+                                                maxlength="4096"
+                                                placeholder="Type your message..."
+                                                required></textarea>
+
+                                            <button type="submit"
+                                                    class="btn btn-success">
+
+                                                <i class="bi bi-send-fill"></i>
+                                                Send
+
+                                            </button>
+
+                                        </div>
+
+                                    </form>
+
+                                {% else %}
+
+                                    <div class="text-center text-muted small">
+                                        <i class="bi bi-robot me-1"></i>
+                                        AI Assistant is handling this conversation.
+                                        Switch to Human mode to reply manually.
+                                    </div>
+
+                                {% endif %}
+
+                            </div>
+
+                        </div>
+
+                    {% else %}
+
+                        <div class="chat-panel">
+
+                            <div class="chat-placeholder">
+
+                                <i class="bi bi-whatsapp"></i>
+
+                                <h5 class="fw-bold mt-3">
+                                    Your WhatsApp conversations
+                                </h5>
+
+                                <p class="text-muted small">
+                                    Select a customer conversation to view messages and reply.
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                    {% endif %}
+
+                </div>
+
+                <!-- CUSTOMER DETAILS -->
+
+                <div class="col-lg-3 details-panel">
+
+                    <h6 class="fw-bold mb-3">
+                        Customer Details
+                    </h6>
+
+                    {% if selected_conversation %}
+
+                        <div class="text-center py-3">
+
+                            <i class="bi bi-person-circle"
+                               style="font-size:48px;color:#b5c1cd;">
+                            </i>
+
+                            <h6 class="fw-bold mt-3 mb-1">
+                                {{ selected_conversation.display_name or 'Unknown Customer' }}
+                            </h6>
+
+                            <a href="tel:{{ selected_conversation.phone_e164 }}"
+                               class="text-success text-decoration-none small">
+
+                                <i class="bi bi-telephone-fill me-1"></i>
+                                {{ selected_conversation.phone_e164 }}
+
+                            </a>
+
+                            <div class="mt-3">
+                                <a href="tel:{{ selected_conversation.phone_e164 }}"
+                                   class="btn btn-success btn-sm">
+
+                                    <i class="bi bi-telephone-fill me-1"></i>
+                                    Call Customer
+
+                                </a>
+                            </div>
+
+                        </div>
+
+                        <hr>
+
+                        <h6 class="fw-semibold small">
+                            Conversation Details
+                        </h6>
+
+                        <div class="info-box">
+
+                            <p class="small text-muted mb-1">
+                                Assigned Employee
+                            </p>
+
+                            <span class="small fw-semibold">
+
+                                {% set assigned_name = namespace(value='Not assigned') %}
+
+                                {% for employee in employees %}
+                                    {% if employee.user_id == selected_conversation.assigned_to %}
+                                        {% set assigned_name.value = employee.full_name %}
+                                    {% endif %}
+                                {% endfor %}
+
+                                {{ assigned_name.value }}
+
+                            </span>
+
+                        </div>
+
+                        <!-- EMPLOYEE ASSIGNMENT -->
+
+                        <form method="POST"
+                              action="{{ url_for('whatsapp_assign_conversation', conversation_id=selected_conversation.conversation_id) }}"
+                              class="info-box">
+
+                            <input type="hidden"
+                                   name="csrf_token"
+                                   value="{{ csrf_token() }}">
+
+                            <label class="small text-muted mb-2">
+                                Assign Employee
+                            </label>
+
+                            <select name="assigned_to"
+                                    class="form-select form-select-sm mb-2">
+
+                                <option value="">
+                                    Unassigned
+                                </option>
+
+                                {% for employee in employees %}
+
+                                    {% if employee.role in ['COMMERCIALS', 'SALES'] %}
+
+                                        <option value="{{ employee.user_id }}"
+                                            {% if selected_conversation.assigned_to == employee.user_id %}selected{% endif %}>
+
+                                            {{ employee.full_name }}
+
+                                        </option>
+
+                                    {% endif %}
+
+                                {% endfor %}
+
+                            </select>
+
+                            <button type="submit"
+                                    class="btn btn-sm btn-outline-primary w-100">
+
+                                <i class="bi bi-person-check me-1"></i>
+                                Update Assignment
+
+                            </button>
+
+                        </form>
+
+
+                        <!-- AI / HUMAN MODE -->
+
+                        <form method="POST"
+                              action="{{ url_for('whatsapp_change_mode', conversation_id=selected_conversation.conversation_id) }}"
+                              class="info-box">
+
+                            <input type="hidden"
+                                   name="csrf_token"
+                                   value="{{ csrf_token() }}">
+
+                            <label class="small text-muted mb-2">
+                                Conversation Handling
+                            </label>
+
+                            <select name="handling_mode"
+                                    class="form-select form-select-sm mb-2">
+
+                                <option value="AI"
+                                    {% if selected_conversation.handling_mode == 'AI' %}selected{% endif %}>
+                                    AI Assistant
+                                </option>
+
+                                <option value="HUMAN"
+                                    {% if selected_conversation.handling_mode == 'HUMAN' %}selected{% endif %}>
+                                    Human Employee
+                                </option>
+
+                            </select>
+
+                            <button type="submit"
+                                    class="btn btn-sm btn-outline-success w-100">
+
+                                Save Handling Mode
+
+                            </button>
+
+                        </form>
+
+                        <div class="info-box">
+
+                            <p class="small text-muted mb-1">
+                                Handling Mode
+                            </p>
+
+                            <span class="small fw-semibold">
+                                {{ selected_conversation.handling_mode }}
+                            </span>
+
+                        </div>
+
+                        <div class="info-box">
+
+                            <p class="small text-muted mb-1">
+                                Conversation Status
+                            </p>
+
+                            <span class="small fw-semibold">
+                                {{ selected_conversation.status }}
+                            </span>
+
+                        </div>
+
+                        <div class="info-box">
+
+                            <p class="small text-muted mb-1">
+                                CRM Record
+                            </p>
+
+                            <span class="small fw-semibold">
+
+                                {% if selected_conversation.client_id %}
+                                    Client #{{ selected_conversation.client_id }}
+                                {% elif selected_conversation.lead_id %}
+                                    Lead #{{ selected_conversation.lead_id }}
+                                {% else %}
+                                    Not linked to CRM
+                                {% endif %}
+
+                            </span>
+
+                        </div>
+
+
+                        <!-- SERVICE / CMC APPOINTMENTS -->
+
+                        <div class="info-box">
+
+                            <h6 class="fw-bold mb-3">
+                                <i class="bi bi-calendar-check me-1"></i>
+                                Service Appointments
+                            </h6>
+
+                            <form method="POST"
+                                  action="{{ url_for('whatsapp_create_appointment', conversation_id=selected_conversation.conversation_id) }}">
+
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                                <label class="small text-muted mb-1">Appointment Type</label>
+                                <select name="appointment_type" class="form-select form-select-sm mb-2" required>
+                                    <option value="SERVICE">Service</option>
+                                    <option value="CMC">CMC</option>
+                                </select>
+
+                                <label class="small text-muted mb-1">Requested Date</label>
+                                <input type="date" name="requested_date" class="form-control form-control-sm mb-2" min="{{ today_date }}" required>
+
+                                <label class="small text-muted mb-1">Preferred Slot</label>
+                                <select name="requested_slot" class="form-select form-select-sm mb-2" required>
+                                    <option value="FIRST_HALF">First Half</option>
+                                    <option value="SECOND_HALF">Second Half</option>
+                                </select>
+
+                                <button type="submit" class="btn btn-sm btn-primary w-100">
+                                    <i class="bi bi-plus-circle me-1"></i>
+                                    Record Appointment Request
+                                </button>
+
+                            </form>
+
+                            <hr>
+
+                            {% if appointments %}
+
+                                {% for appointment in appointments %}
+
+                                    <div class="border rounded p-2 mb-2 bg-white">
+
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <strong class="small">{{ appointment.appointment_type }}</strong>
+                                            <span class="badge text-bg-light">{{ appointment.status }}</span>
+                                        </div>
+
+                                        <div class="small mb-1">
+                                            Requested:
+                                            {{ appointment.requested_date.strftime('%d %b %Y') }}
+                                            ? {{ 'First Half' if appointment.requested_slot == 'FIRST_HALF' else 'Second Half' }}
+                                        </div>
+
+                                        {% if appointment.proposed_date %}
+                                            <div class="small text-primary mb-2">
+                                                Alternative:
+                                                {{ appointment.proposed_date.strftime('%d %b %Y') }}
+                                                ? {{ 'First Half' if appointment.proposed_slot == 'FIRST_HALF' else 'Second Half' }}
+                                            </div>
+                                        {% endif %}
+
+                                        {% if appointment.status in ['PENDING_EMPLOYEE', 'ALTERNATIVE_PROPOSED', 'ALTERNATIVE_REQUIRED'] %}
+
+                                            <form method="POST"
+                                                  action="{{ url_for('whatsapp_appointment_action', conversation_id=selected_conversation.conversation_id, appointment_id=appointment.appointment_id) }}">
+
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                                                <button type="submit"
+                                                        name="action"
+                                                        value="CONFIRM_REQUESTED"
+                                                        class="btn btn-sm btn-success w-100 mb-2">
+                                                    Confirm Requested Slot
+                                                </button>
+
+                                                <label class="small text-muted mb-1">Suggest Alternative Date</label>
+                                                <input type="date"
+                                                       name="proposed_date"
+                                                       class="form-control form-control-sm mb-2"
+                                                       min="{{ today_date }}">
+
+                                                <select name="proposed_slot" class="form-select form-select-sm mb-2">
+                                                    <option value="FIRST_HALF">First Half</option>
+                                                    <option value="SECOND_HALF">Second Half</option>
+                                                </select>
+
+                                                <button type="submit"
+                                                        name="action"
+                                                        value="PROPOSE_ALTERNATIVE"
+                                                        class="btn btn-sm btn-outline-primary w-100">
+                                                    Propose Alternative
+                                                </button>
+
+                                            </form>
+
+                                        {% endif %}
+
+                                    </div>
+
+                                {% endfor %}
+
+                            {% else %}
+
+                                <p class="small text-muted mb-0">
+                                    No appointment requests recorded yet.
+                                </p>
+
+                            {% endif %}
+
+                        </div>
+
+                    {% else %}
+
+                        <div class="text-center py-4">
+
+                            <i class="bi bi-person-circle"
+                               style="font-size:48px;color:#b5c1cd;">
+                            </i>
+
+                            <p class="text-muted small mt-3">
+                                Customer information will appear when a conversation is selected.
+                            </p>
+
+                        </div>
+
+                    {% endif %}
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</body>
+</html>

@@ -1,0 +1,102 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Service Reminders | MeVaChi CRM</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        body { background:#f5f7fb; color:#263445; font-family:Arial,sans-serif; }
+        .page-header { background:white; padding:22px 28px; border-bottom:1px solid #e9edf2; }
+        .stat-card,.table-card { background:white; border:1px solid #e9edf2; border-radius:14px; padding:20px; }
+        .stat-number { font-size:30px; font-weight:700; }
+        .table-card { padding:0; overflow:hidden; }
+        .table th { background:#f8fafc; white-space:nowrap; }
+        .table td { vertical-align:middle; }
+    </style>
+</head>
+<body>
+    <div class="page-header d-flex justify-content-between align-items-center">
+        <div>
+            <h4 class="mb-1 fw-bold">Service Reminder Dashboard</h4>
+            <div class="text-secondary small">WhatsApp service reminder tracking</div>
+        </div>
+        <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left"></i> Back to CRM
+        </a>
+    </div>
+
+    <main class="container-fluid p-4">
+        <div class="row g-3 mb-4">
+            {% set cards = [
+                ('Pending', counts['PENDING'], 'bi-clock', 'text-warning'),
+                ('Sending', counts['SENDING'], 'bi-arrow-repeat', 'text-info'),
+                ('Sent', counts['SENT'], 'bi-check-circle', 'text-success'),
+                ('Failed', counts['FAILED'], 'bi-x-circle', 'text-danger'),
+                ('Review Required', counts['REVIEW_REQUIRED'], 'bi-exclamation-circle', 'text-danger')
+            ] %}
+            {% for label, value, icon, color in cards %}
+            <div class="col-6 col-md-4 col-xl">
+                <div class="stat-card h-100">
+                    <div class="text-secondary small">{{ label }}</div>
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="stat-number">{{ value }}</div>
+                        <i class="bi {{ icon }} {{ color }} fs-3"></i>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="table-card">
+            <div class="p-3 border-bottom">
+                <h5 class="mb-0 fw-bold">Reminder History</h5>
+                <small class="text-secondary">Latest 500 records</small>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Client</th>
+                            <th>Due Date</th>
+                            <th>Recipient</th>
+                            <th>Status</th>
+                            <th>Sent At</th>
+                            <th>WhatsApp Message ID</th>
+                            <th>Error / Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for reminder, client_name in reminders %}
+                        <tr>
+                            <td>{{ client_name or ('Client #' ~ reminder.client_id) }}</td>
+                            <td>{{ reminder.service_due_date.strftime('%d %b %Y') }}</td>
+                            <td>{{ reminder.recipient_phone }}</td>
+                            <td>
+                                <span class="badge
+                                    {% if reminder.status == 'SENT' %}bg-success
+                                    {% elif reminder.status == 'FAILED' %}bg-danger
+                                    {% elif reminder.status == 'REVIEW_REQUIRED' %}bg-warning text-dark
+                                    {% else %}bg-secondary{% endif %}">
+                                    {{ reminder.status }}
+                                </span>
+                            </td>
+                            <td>{{ reminder.sent_at.strftime('%d %b %Y, %I:%M %p') if reminder.sent_at else '—' }}</td>
+                            <td><small>{{ reminder.wa_message_id or '—' }}</small></td>
+                            <td><small>{{ reminder.error or '—' }}</small></td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="7" class="text-center text-secondary py-5">
+                                No service reminder records yet.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

@@ -169,7 +169,7 @@
 
     {% endif %}
 
-    
+
 
     <div class="row g-3 mevachi-kpi-row">
 
@@ -273,7 +273,7 @@
 
     </div>
 
-     
+
 
     </div>
 
@@ -314,9 +314,9 @@
         </div>
         {% endif %}
         {% if session['role'] in [
-            
+
             'COMMERCIALS'
-        ] %}        
+        ] %}
         <div class="col-lg-3 col-md-4 col-sm-6">
 
             <a href="{{ url_for(
@@ -332,7 +332,7 @@
         {% endif %}
         {% if session['role'] in [
             'ADMIN'
-        ] %}        
+        ] %}
         <div class="col-lg-3 col-md-4 col-sm-6">
 
             <a href="{{ url_for(
@@ -353,12 +353,12 @@
 
             <a href="/add-lead" class="card module-card">
                 Leads
-            </a>            
+            </a>
         </div>
 
 
         <div class="col-lg-3 col-md-4 col-sm-6">
-          
+
             <a href="/add-meeting" class="card module-card">
                 Meetings
             </a>
@@ -378,11 +378,11 @@
             <a href="/add-drawing" class="card module-card">
                 Drawings
             </a>
-        
+
         </div>
 
         <div class="col-lg-3 col-md-4 col-sm-6">
-          
+
             <a href="/add-proposal" class="card module-card">
                 Proposals
             </a>
@@ -400,7 +400,7 @@
             <a href="/add-invoice" class="card module-card">
                 Invoices
             </a>
-            
+
         </div>
         <div class="col-lg-3 col-md-4 col-sm-6">
 
@@ -415,7 +415,7 @@
 
         </div>
         <div class="col-lg-3 col-md-4 col-sm-6">
- 
+
             <a href="{{ url_for(
                     'completed_tasks'
              ) }}"
@@ -424,9 +424,43 @@
                 Completed Tasks
 
             </a>
-            
 
-        </div>       
+
+        </div>
+        {% endif %}
+        {% if session['role'] in ['ADMIN', 'COMMERCIALS', 'SALES'] %}
+
+        <div class="col-lg-3 col-md-4 col-sm-6">
+
+            <a href="{{ url_for('whatsapp_inbox') }}"
+               class="card module-card text-center">
+
+                <i class="bi bi-whatsapp text-success me-1"></i>
+                WhatsApp Inbox
+
+            </a>
+
+        </div>
+        <div class="col-lg-3 col-md-4 col-sm-6">
+
+            <a href="{{ url_for('product_media_library') }}"
+               class="card module-card text-center">
+
+                <i class="bi bi-images text-primary me-1"></i>
+                Product Media Library
+
+            </a>
+
+        </div>
+        {% endif %}
+        {% if session.get('role') in ['ADMIN', 'COMMERCIALS'] %}
+        <div class="col-lg-3 col-md-4 col-sm-6">
+            <a href="{{ url_for('admin_service_reminders') }}"
+               class="card module-card text-center">
+                <i class="bi bi-bell text-warning me-1"></i>
+                Service Reminder Dashboard
+            </a>
+        </div>
         {% endif %}
         <div class="col-lg-3 col-md-4 col-sm-6">
 
@@ -452,7 +486,7 @@
 
         </div>
         {% endif %}
-        
+
         {% if session['role'] == 'ADMIN' %}
 
         <div class="col-lg-3 col-md-4 col-sm-6">
@@ -476,7 +510,7 @@
         </div>
 
         {% endif %}
-      
+
 
     </div>
 
@@ -1289,7 +1323,7 @@
 
 
 
-                
+
 
             </div>
 
@@ -1804,9 +1838,9 @@ scales: {
 
 </div>
 
-    
 
-    
+
+
 
 
 

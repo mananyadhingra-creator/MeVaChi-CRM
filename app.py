@@ -2,6 +2,9 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timedelta, date, UTC
 import os
+import secrets
+import hmac
+from PIL import Image
 from werkzeug.utils import secure_filename
 from sqlalchemy import func, extract, text
 from sqlalchemy import or_
@@ -22,21 +25,44 @@ from helpers import (
 )
 from decimal import Decimal, ROUND_HALF_UP
 
+from whatsapp_media_utils import (
+    validate_product_media,
+    generate_product_media_filename
+)
+from whatsapp_db import match_customer_records
+from whatsapp_utils import extract_phone_numbers
+from whatsapp_ai import generate_ai_reply, classify_customer_intent
+
 from zoneinfo import ZoneInfo
 
 import requests
 
 import platform
 
+from dotenv import load_dotenv
 
+load_dotenv()
 
 app = Flask(__name__)
+
 UPLOAD_FOLDER = os.path.join(
     app.root_path,
     'static'
 )
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+
+PRODUCT_MEDIA_FOLDER = os.path.join(
+    app.instance_path,
+    'product_media'
+)
+
+app.config['PRODUCT_MEDIA_FOLDER'] = PRODUCT_MEDIA_FOLDER
+
+os.makedirs(
+    PRODUCT_MEDIA_FOLDER,
+    exist_ok=True
+)
 
 os.makedirs(
     os.path.join(
@@ -70,30 +96,49 @@ os.makedirs(
     exist_ok=True
 )
 
+app.config["SECRET_KEY"] = os.getenv("SECRET_KEY")
 
+if not app.config["SECRET_KEY"]:
+    raise RuntimeError("SECRET_KEY environment variable is not configured.")
 
-app.config["SECRET_KEY"] = os.getenv(
-    "SECRET_KEY",
-    "vdoer7$3_48=md3lr7*n02d3v189m4$hhy%^lu&ufe2h2-2qvl"
-)
+APP_ENV = os.getenv(
+    "APP_ENV",
+    "production"
+).lower()
 
-if platform.system() == "Windows":
-    DATABASE_URL = (
-        "mysql+pymysql://mevachiadmin:MananyaCRM%23123@mevachi-crm-db.mysql.database.azure.com:3306/mevachi_crm"
-    )
+app.config["APP_ENV"] = APP_ENV
 
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
-        "connect_args": {
-            "ssl": {"check_hostname": False}
-        }
-    }
+if APP_ENV == "development":
+
+    DATABASE_URL = os.getenv("DATABASE_URL")
+
+    if not DATABASE_URL:
+        raise RuntimeError(
+            "DATABASE_URL is missing in development environment."
+        )
 
 else:
-    DATABASE_URL = (
-        "mysql+pymysql://mevachiadmin:MananyaCRM%23123@"
-        "mevachi-crm-db.mysql.database.azure.com:3306/mevachi_crm"
-        "?ssl_ca=/etc/ssl/certs/ca-certificates.crt"
-    )
+
+    if platform.system() == "Windows":
+
+        DATABASE_URL = (
+            "mysql+pymysql://mevachiadmin:MananyaCRM%23123@"
+            "mevachi-crm-db.mysql.database.azure.com:3306/mevachi_crm"
+        )
+
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+            "connect_args": {
+                "ssl": {"check_hostname": False}
+            }
+        }
+
+    else:
+
+        DATABASE_URL = (
+            "mysql+pymysql://mevachiadmin:MananyaCRM%23123@"
+            "mevachi-crm-db.mysql.database.azure.com:3306/mevachi_crm"
+            "?ssl_ca=/etc/ssl/certs/ca-certificates.crt"
+        )
 
 app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
@@ -692,28 +737,28 @@ def get_role_queries(username, role):
         return (
 
             Lead.query.filter(
-                db.or_(
+                or_(
                     Lead.record_owner == username,
                     Lead.lead_id.in_(shared_leads)
                 )
             ),
 
             Meeting.query.filter(
-                db.or_(
+                or_(
                     Meeting.record_owner == username,
                     Meeting.meeting_id.in_(shared_meetings)
                 )
             ),
 
             Proposal.query.filter(
-                db.or_(
+                or_(
                     Proposal.record_owner == username,
                     Proposal.proposal_id.in_(shared_proposals)
                 )
             ),
 
             SalesPipeline.query.filter(
-                db.or_(
+                or_(
                     SalesPipeline.record_owner == username,
                     SalesPipeline.sales_id.in_(shared_pipeline)
                 )
@@ -774,28 +819,28 @@ def get_role_queries(username, role):
         return (
 
             Lead.query.filter(
-                db.or_(
+                or_(
                     Lead.record_owner.in_(usernames),
                     Lead.lead_id.in_(shared_leads)
                 )
             ),
 
             Meeting.query.filter(
-                db.or_(
+                or_(
                     Meeting.record_owner.in_(usernames),
                     Meeting.meeting_id.in_(shared_meetings)
                 )
             ),
 
             Proposal.query.filter(
-                db.or_(
+                or_(
                     Proposal.record_owner.in_(usernames),
                     Proposal.proposal_id.in_(shared_proposals)
                 )
             ),
 
             SalesPipeline.query.filter(
-                db.or_(
+                or_(
                     SalesPipeline.record_owner.in_(usernames),
                     SalesPipeline.sales_id.in_(shared_pipeline)
                 )
@@ -867,6 +912,30 @@ def categorize_followups(query, column, today):
         tomorrow_list,
         week
     )
+
+def generate_csrf_token():
+
+    if '_csrf_token' not in session:
+        session['_csrf_token'] = secrets.token_hex(32)
+
+    return session['_csrf_token']
+
+
+def validate_csrf_token():
+
+    session_token = session.get('_csrf_token')
+    submitted_token = request.form.get('csrf_token', '')
+
+    if not session_token or not submitted_token:
+        return False
+
+    return hmac.compare_digest(
+        session_token,
+        submitted_token
+    )
+
+
+app.jinja_env.globals['csrf_token'] = generate_csrf_token
 
 def has_access(*allowed_roles):
 
@@ -3380,7 +3449,385 @@ class RecordSharing(db.Model):
         default=datetime.utcnow
     )
 
+class WhatsAppConversation(db.Model):
 
+    __tablename__ = "whatsapp_conversations"
+
+    conversation_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    phone_e164 = db.Column(
+        db.String(20),
+        nullable=False,
+        index=True
+    )
+
+    display_name = db.Column(
+        db.String(200),
+        nullable=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=True,
+        index=True
+    )
+
+    lead_id = db.Column(
+        db.Integer,
+        db.ForeignKey("leads.lead_id"),
+        nullable=True,
+        index=True
+    )
+
+    assigned_to = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True,
+        index=True
+    )
+
+    status = db.Column(
+        db.String(30),
+        nullable=False,
+        default="OPEN",
+        index=True
+    )
+
+    handling_mode = db.Column(
+        db.String(30),
+        nullable=False,
+        default="AI"
+    )
+
+    last_message_at = db.Column(
+        db.DateTime,
+        nullable=True,
+        index=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+class WhatsAppMessage(db.Model):
+
+    __tablename__ = "whatsapp_messages"
+
+    message_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "whatsapp_conversations.conversation_id"
+        ),
+        nullable=False,
+        index=True
+    )
+
+    # WhatsApp's unique message ID for deduplication
+    wa_message_id = db.Column(
+        db.String(255),
+        unique=True,
+        nullable=True
+    )
+
+    direction = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    sender_type = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    sender_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True
+    )
+
+    message_type = db.Column(
+        db.String(30),
+        nullable=False,
+        default="TEXT"
+    )
+
+    body = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    media_id = db.Column(
+        db.String(255),
+        nullable=True
+    )
+
+    media_mime_type = db.Column(
+        db.String(100),
+        nullable=True
+    )
+
+    media_filename = db.Column(
+        db.String(255),
+        nullable=True
+    )
+
+    source = db.Column(
+        db.String(30),
+        nullable=False
+    )
+
+    delivery_status = db.Column(
+        db.String(30),
+        nullable=False,
+        default="PENDING",
+        index=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        index=True
+    )
+
+    sent_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    delivered_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    read_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+class WhatsAppConversationEvent(db.Model):
+
+    __tablename__ = "whatsapp_conversation_events"
+
+    event_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "whatsapp_conversations.conversation_id"
+        ),
+        nullable=False,
+        index=True
+    )
+
+    event_type = db.Column(
+        db.String(50),
+        nullable=False,
+        index=True
+    )
+
+    performed_by = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True
+    )
+
+    old_value = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    new_value = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    details = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        index=True
+    )
+
+class WhatsAppContactNumber(db.Model):
+
+    __tablename__ = "whatsapp_contact_numbers"
+
+    contact_number_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    phone_e164 = db.Column(
+        db.String(20),
+        nullable=False,
+        unique=True,
+        index=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=True,
+        index=True
+    )
+
+    lead_id = db.Column(
+        db.Integer,
+        db.ForeignKey("leads.lead_id"),
+        nullable=True,
+        index=True
+    )
+
+    contact_name = db.Column(
+        db.String(100),
+        nullable=True
+    )
+
+    verified_by = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=False
+    )
+
+    verified_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    is_active = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+class ProductMedia(db.Model):
+
+    __tablename__ = "product_media"
+
+    media_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    product_name = db.Column(
+        db.String(150),
+        nullable=False,
+        index=True
+    )
+
+    category = db.Column(
+        db.String(100),
+        nullable=True,
+        index=True
+    )
+
+    media_type = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    original_filename = db.Column(
+        db.String(255),
+        nullable=False
+    )
+
+    stored_filename = db.Column(
+        db.String(255),
+        nullable=False,
+        unique=True
+    )
+
+    description = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    caption = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    version_number = db.Column(
+        db.Integer,
+        nullable=False,
+        default=1
+    )
+
+    previous_version_id = db.Column(
+        db.Integer,
+        db.ForeignKey("product_media.media_id"),
+        nullable=True
+    )
+
+    is_technical = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False
+    )
+
+    is_active = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=True,
+        index=True
+    )
+
+    uploaded_by = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=False
+    )
+
+    uploaded_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    archived_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    archived_by = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True
+    )
 
 @app.route('/')
 def root():
@@ -3674,7 +4121,7 @@ def dashboard():
         + len(week_pipeline)
     )
 
-    # ADMIN follow-up summary — based strictly on record_owner.
+    # ADMIN follow-up summary ? based strictly on record_owner.
     # Service and CMC are intentionally excluded.
 
     sales_followup_summary = []
@@ -4208,6 +4655,1647 @@ def dashboard():
 
     return response
 
+@app.route('/whatsapp')
+def whatsapp_inbox():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    conversations = WhatsAppConversation.query.order_by(
+        WhatsAppConversation.last_message_at.desc(),
+        WhatsAppConversation.created_at.desc()
+    ).all()
+
+    employees = User.query.filter_by(
+        is_active='YES'
+    ).order_by(User.full_name).all()
+
+    selected_conversation = None
+    messages = []
+    appointments = []
+
+    conversation_id = request.args.get('conversation_id', type=int)
+
+    if conversation_id:
+        selected_conversation = WhatsAppConversation.query.get(
+            conversation_id
+        )
+
+        if selected_conversation:
+            messages = WhatsAppMessage.query.filter_by(
+                conversation_id=conversation_id
+            ).order_by(
+                WhatsAppMessage.created_at.asc()
+            ).all()
+
+            appointments = WhatsAppAppointment.query.filter_by(
+                conversation_id=conversation_id
+            ).order_by(
+                WhatsAppAppointment.created_at.desc()
+            ).all()
+
+    return render_template(
+        'whatsapp.html',
+        conversations=conversations,
+        employees=employees,
+        selected_conversation=selected_conversation,
+        messages=messages,
+        appointments=appointments,
+        today_date=datetime.utcnow().date().isoformat()
+    )
+
+@app.route('/whatsapp/<int:conversation_id>/mode', methods=['POST'])
+def whatsapp_change_mode(conversation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('whatsapp_inbox'))
+
+    conversation = WhatsAppConversation.query.get_or_404(
+        conversation_id
+    )
+
+    new_mode = request.form.get('handling_mode', '').upper()
+
+    if new_mode not in ('AI', 'HUMAN'):
+        flash('Invalid handling mode.')
+        return redirect(
+            url_for('whatsapp_inbox',
+                    conversation_id=conversation_id)
+        )
+
+    old_mode = conversation.handling_mode
+    conversation.handling_mode = new_mode
+
+    db.session.add(WhatsAppConversationEvent(
+        conversation_id=conversation_id,
+        event_type='MODE_CHANGED',
+        performed_by=session.get('user_id'),
+        old_value=old_mode,
+        new_value=new_mode,
+        details='Conversation handling mode updated.'
+    ))
+
+    db.session.commit()
+
+    flash(f'Conversation switched to {new_mode} mode.')
+
+    return redirect(
+        url_for('whatsapp_inbox',
+                conversation_id=conversation_id)
+    )
+
+@app.route('/whatsapp/<int:conversation_id>/assign', methods=['POST'])
+def whatsapp_assign_conversation(conversation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('whatsapp_inbox'))
+
+    conversation = WhatsAppConversation.query.get_or_404(
+        conversation_id
+    )
+
+    employee_id = request.form.get('assigned_to', type=int)
+
+    employee = None
+
+    if employee_id:
+        employee = User.query.filter(
+            User.user_id == employee_id,
+            User.is_active == 'YES',
+            User.role.in_(['COMMERCIALS', 'SALES'])
+        ).first()
+
+        if not employee:
+            flash('Please select a valid active employee.')
+            return redirect(
+                url_for('whatsapp_inbox',
+                        conversation_id=conversation_id)
+            )
+
+    old_value = str(conversation.assigned_to or '')
+    conversation.assigned_to = employee_id or None
+
+    db.session.add(WhatsAppConversationEvent(
+        conversation_id=conversation_id,
+        event_type='ASSIGNED',
+        performed_by=session.get('user_id'),
+        old_value=old_value,
+        new_value=str(employee_id or ''),
+        details='Conversation employee assignment updated.'
+    ))
+
+    db.session.commit()
+
+    flash('Conversation assignment updated.')
+
+    return redirect(
+        url_for('whatsapp_inbox',
+                conversation_id=conversation_id)
+    )
+
+@app.route('/whatsapp/<int:conversation_id>/send', methods=['POST'])
+def whatsapp_send_message(conversation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation_id
+        ))
+
+    conversation = WhatsAppConversation.query.get_or_404(
+        conversation_id
+    )
+
+    if conversation.handling_mode != 'HUMAN':
+        flash('Switch to Human mode before sending a manual reply.')
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation_id
+        ))
+
+    message_text = request.form.get('message', '').strip()
+
+    if not message_text:
+        flash('Message cannot be empty.')
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation_id
+        ))
+
+    if len(message_text) > 4096:
+        flash('Message cannot exceed 4096 characters.')
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation_id
+        ))
+
+    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+    if not all([access_token, phone_number_id, api_version]):
+        flash('WhatsApp API credentials are not configured yet.')
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation_id
+        ))
+
+    recipient = ''.join(
+        ch for ch in conversation.phone_e164 if ch.isdigit()
+    )
+
+    if not recipient:
+        flash('Customer phone number is invalid.')
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation_id
+        ))
+
+    api_url = (
+        f'https://graph.facebook.com/'
+        f'{api_version}/{phone_number_id}/messages'
+    )
+
+    payload = {
+        'messaging_product': 'whatsapp',
+        'recipient_type': 'individual',
+        'to': recipient,
+        'type': 'text',
+        'text': {
+            'preview_url': False,
+            'body': message_text
+        }
+    }
+
+    try:
+        response = requests.post(
+            api_url,
+            headers={
+                'Authorization': f'Bearer {access_token}',
+                'Content-Type': 'application/json'
+            },
+            json=payload,
+            timeout=20
+        )
+
+        response_data = response.json()
+
+        if not response.ok:
+            app.logger.error(
+                'WhatsApp send failed: %s',
+                response_data
+            )
+            flash('WhatsApp could not send the message. Please check the API configuration.')
+            return redirect(url_for(
+                'whatsapp_inbox',
+                conversation_id=conversation_id
+            ))
+
+        wa_message_id = (
+            response_data.get('messages', [{}])[0].get('id')
+        )
+
+        if not wa_message_id:
+            flash('Meta did not return a message ID.')
+            return redirect(url_for(
+                'whatsapp_inbox',
+                conversation_id=conversation_id
+            ))
+
+        outgoing_message = WhatsAppMessage(
+            conversation_id=conversation_id,
+            wa_message_id=wa_message_id,
+            direction='OUTGOING',
+            sender_type='HUMAN',
+            sender_user_id=session.get('user_id'),
+            message_type='TEXT',
+            body=message_text,
+            source='CRM',
+            delivery_status='SENT',
+            sent_at=datetime.utcnow()
+        )
+
+        conversation.last_message_at = datetime.utcnow()
+
+        db.session.add(outgoing_message)
+        db.session.commit()
+
+        flash('WhatsApp message sent successfully.')
+
+    except requests.RequestException:
+        db.session.rollback()
+        app.logger.exception('WhatsApp API connection error.')
+        flash('Could not connect to WhatsApp. Please try again.')
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('Unexpected WhatsApp message error.')
+        flash('An unexpected error occurred while sending the message.')
+
+    return redirect(url_for(
+        'whatsapp_inbox',
+        conversation_id=conversation_id
+    ))
+
+
+@app.route('/whatsapp/<int:conversation_id>/appointments/create', methods=['POST'])
+def whatsapp_create_appointment(conversation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('whatsapp_inbox'))
+
+    conversation = WhatsAppConversation.query.get_or_404(conversation_id)
+
+    date_text = request.form.get('requested_date', '').strip()
+    slot = request.form.get('requested_slot', '').strip().upper()
+    appointment_type = request.form.get('appointment_type', 'SERVICE').strip().upper()
+
+    try:
+        requested_date = datetime.strptime(date_text, '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        flash('Please enter a valid appointment date.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    if requested_date < datetime.utcnow().date():
+        flash('Appointment date cannot be in the past.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    if slot not in ('FIRST_HALF', 'SECOND_HALF'):
+        flash('Please select a valid time slot.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    if appointment_type not in ('SERVICE', 'CMC'):
+        flash('Please select a valid appointment type.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    appointment = WhatsAppAppointment(
+        conversation_id=conversation_id,
+        client_id=conversation.client_id,
+        appointment_type=appointment_type,
+        requested_date=requested_date,
+        requested_slot=slot,
+        status='PENDING_EMPLOYEE',
+        employee_id=session.get('user_id')
+    )
+
+    db.session.add(appointment)
+    db.session.commit()
+
+    flash('Appointment request recorded.')
+    return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+
+@app.route('/whatsapp/<int:conversation_id>/appointments/<int:appointment_id>/action', methods=['POST'])
+def whatsapp_appointment_action(conversation_id, appointment_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    appointment = WhatsAppAppointment.query.filter_by(
+        appointment_id=appointment_id,
+        conversation_id=conversation_id
+    ).first_or_404()
+
+    conversation = WhatsAppConversation.query.get_or_404(conversation_id)
+    action = request.form.get('action', '').strip().upper()
+
+    if appointment.status not in (
+        'PENDING_EMPLOYEE',
+        'ALTERNATIVE_PROPOSED',
+        'ALTERNATIVE_REQUIRED'
+    ):
+        flash('This appointment is no longer awaiting an employee action.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    if action == 'CONFIRM_REQUESTED':
+        target_date = appointment.requested_date
+        target_slot = appointment.requested_slot
+        message_text = (
+            f"Your {appointment.appointment_type.lower()} appointment is confirmed "
+            f"for {target_date.strftime('%d %b %Y')}, "
+            f"{'first half' if target_slot == 'FIRST_HALF' else 'second half'}. "
+            "Thank you."
+        )
+
+    elif action == 'PROPOSE_ALTERNATIVE':
+        date_text = request.form.get('proposed_date', '').strip()
+        target_slot = request.form.get('proposed_slot', '').strip().upper()
+
+        try:
+            target_date = datetime.strptime(date_text, '%Y-%m-%d').date()
+        except (TypeError, ValueError):
+            flash('Please enter a valid alternative date.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        if target_date < datetime.utcnow().date():
+            flash('Alternative date cannot be in the past.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        if target_slot not in ('FIRST_HALF', 'SECOND_HALF'):
+            flash('Please select a valid alternative slot.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        if target_date == appointment.requested_date and target_slot == appointment.requested_slot:
+            flash('Please suggest a different date or slot.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        message_text = (
+            f"Unfortunately, your requested {appointment.appointment_type.lower()} "
+            f"appointment slot is unavailable. We can offer "
+            f"{target_date.strftime('%d %b %Y')}, "
+            f"{'first half' if target_slot == 'FIRST_HALF' else 'second half'}. "
+            "Please reply YES to confirm or NO if you need another option."
+        )
+
+    else:
+        flash('Invalid appointment action.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+    if not all([access_token, phone_number_id, api_version]):
+        flash('WhatsApp API credentials are not configured. No appointment notification was sent.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    recipient = ''.join(ch for ch in conversation.phone_e164 if ch.isdigit())
+    if not recipient:
+        flash('Customer phone number is invalid.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    try:
+        response = requests.post(
+            f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+            headers={
+                'Authorization': f'Bearer {access_token}',
+                'Content-Type': 'application/json'
+            },
+            json={
+                'messaging_product': 'whatsapp',
+                'recipient_type': 'individual',
+                'to': recipient,
+                'type': 'text',
+                'text': {'preview_url': False, 'body': message_text}
+            },
+            timeout=20
+        )
+
+        response_data = response.json()
+        if not response.ok:
+            app.logger.error('Appointment WhatsApp send failed: %s', response_data)
+            flash('WhatsApp could not send the appointment update.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        wa_message_id = response_data.get('messages', [{}])[0].get('id')
+        if not wa_message_id:
+            flash('Meta did not return a message ID. Appointment was not updated.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        now = datetime.utcnow()
+
+        db.session.add(WhatsAppMessage(
+            conversation_id=conversation_id,
+            wa_message_id=wa_message_id,
+            direction='OUTGOING',
+            sender_type='HUMAN',
+            sender_user_id=session.get('user_id'),
+            message_type='TEXT',
+            body=message_text,
+            source='CRM',
+            delivery_status='SENT',
+            sent_at=now
+        ))
+
+        if action == 'CONFIRM_REQUESTED':
+            appointment.status = 'CONFIRMED'
+            appointment.proposed_date = None
+            appointment.proposed_slot = None
+            appointment.customer_confirmed_at = now
+        else:
+            appointment.status = 'ALTERNATIVE_PROPOSED'
+            appointment.proposed_date = target_date
+            appointment.proposed_slot = target_slot
+
+        appointment.employee_id = session.get('user_id')
+        conversation.last_message_at = now
+        db.session.commit()
+
+        flash('Appointment update sent and recorded.')
+
+    except requests.RequestException:
+        db.session.rollback()
+        app.logger.exception('Appointment WhatsApp connection error.')
+        flash('Could not connect to WhatsApp. Appointment was not updated.')
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('Unexpected appointment action error.')
+        flash('Unexpected error. Appointment was not updated.')
+
+    return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+
+@app.route('/webhook/whatsapp', methods=['GET'])
+def whatsapp_webhook_verify():
+
+    verify_token = os.getenv('WHATSAPP_VERIFY_TOKEN')
+
+    mode = request.args.get('hub.mode')
+    token = request.args.get('hub.verify_token')
+    challenge = request.args.get('hub.challenge')
+
+    if (
+        verify_token
+        and mode == 'subscribe'
+        and token
+        and hmac.compare_digest(token, verify_token)
+        and challenge
+    ):
+        return challenge, 200, {
+            'Content-Type': 'text/plain'
+        }
+
+    return 'Webhook verification failed', 403
+
+@app.route('/webhook/whatsapp', methods=['POST'])
+def whatsapp_webhook_receive():
+
+    app_secret = os.getenv('WHATSAPP_APP_SECRET')
+
+    if not app_secret:
+        return jsonify({'error': 'Webhook secret not configured'}), 503
+
+    raw_body = request.get_data(cache=True)
+
+    signature = request.headers.get(
+        'X-Hub-Signature-256', ''
+    )
+
+    expected_signature = 'sha256=' + hmac.new(
+        app_secret.encode('utf-8'),
+        raw_body,
+        digestmod='sha256'
+    ).hexdigest()
+
+    if not hmac.compare_digest(signature, expected_signature):
+        return jsonify({'error': 'Invalid signature'}), 403
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            return jsonify({'error': 'Invalid JSON'}), 400
+
+        ai_reply_jobs = []
+
+        for entry in payload.get('entry', []):
+            for change in entry.get('changes', []):
+
+                value = change.get('value', {})
+
+                # Update delivery, read and failed statuses.
+                for status_data in value.get('statuses', []):
+
+                    wa_id = status_data.get('id')
+                    status = status_data.get('status', '').upper()
+
+                    status_map = {
+                        'SENT': 'SENT',
+                        'DELIVERED': 'DELIVERED',
+                        'READ': 'READ',
+                        'FAILED': 'FAILED'
+                    }
+
+                    if wa_id and status in status_map:
+
+                        message = WhatsAppMessage.query.filter_by(
+                            wa_message_id=wa_id
+                        ).first()
+
+                        if message:
+                            message.delivery_status = status_map[status]
+
+                            if status == 'DELIVERED':
+                                message.delivered_at = datetime.utcnow()
+
+                            elif status == 'READ':
+                                message.read_at = datetime.utcnow()
+
+                contacts = value.get('contacts', [])
+
+                for incoming in value.get('messages', []):
+
+                    wa_message_id = incoming.get('id')
+                    sender = incoming.get('from')
+
+                    if not wa_message_id or not sender:
+                        continue
+
+                    # Ignore duplicate webhook deliveries.
+                    existing = WhatsAppMessage.query.filter_by(
+                        wa_message_id=wa_message_id
+                    ).first()
+
+                    if existing:
+                        continue
+
+                    phone = '+' + ''.join(
+                        ch for ch in str(sender) if ch.isdigit()
+                    )
+
+                    if phone == '+':
+                        continue
+
+                    contact_name = None
+
+                    for contact in contacts:
+                        if contact.get('wa_id') == sender:
+                            contact_name = (
+                                contact.get('profile', {}).get('name')
+                            )
+                            break
+
+                    conversation = WhatsAppConversation.query.filter_by(
+                        phone_e164=phone
+                    ).first()
+
+                    if not conversation:
+                        clients = [
+                            {
+                                "client_id": row.client_id,
+                                "client_name": row.client_name,
+                                "mobile_no": row.mobile_no,
+                                "proposal_id": row.proposal_id
+                            }
+                            for row in db.session.query(
+                                Client.client_id,
+                                Client.client_name,
+                                Client.mobile_no,
+                                Client.proposal_id
+                            ).all()
+                        ]
+
+                        leads = [
+                            {
+                                "lead_id": row.lead_id,
+                                "name": row.name,
+                                "phone": row.phone
+                            }
+                            for row in db.session.query(
+                                Lead.lead_id,
+                                Lead.name,
+                                Lead.phone
+                            ).all()
+                        ]
+
+                        proposals = [
+                            {
+                                "proposal_id": row.proposal_id,
+                                "phone_no_client": row.phone_no_client,
+                                "meeting_id": row.meeting_id
+                            }
+                            for row in db.session.query(
+                                Proposal.proposal_id,
+                                Proposal.phone_no_client,
+                                Proposal.meeting_id
+                            ).all()
+                        ]
+
+                        sales_pipeline = [
+                            {
+                                "sales_id": row.sales_id,
+                                "proposal_id": row.proposal_id,
+                                "contact_no": row.contact_no
+                            }
+                            for row in db.session.query(
+                                SalesPipeline.sales_id,
+                                SalesPipeline.proposal_id,
+                                SalesPipeline.contact_no
+                            ).all()
+                        ]
+
+                        meetings = [
+                            {
+                                "meeting_id": row.meeting_id,
+                                "lead_id": row.lead_id,
+                                "contact_no": row.contact_no
+                            }
+                            for row in db.session.query(
+                                Meeting.meeting_id,
+                                Meeting.lead_id,
+                                Meeting.contact_no
+                            ).all()
+                        ]
+
+                        visits = [
+                            {
+                                "visit_id": row.visit_id,
+                                "meeting_id": row.meeting_id,
+                                "contact_no": row.contact_no
+                            }
+                            for row in db.session.query(
+                                Visit.visit_id,
+                                Visit.meeting_id,
+                                Visit.contact_no
+                            ).all()
+                        ]
+
+                        match_result = match_customer_records(
+                            incoming_phone=phone,
+                            clients=clients,
+                            leads=leads,
+                            proposals=proposals,
+                            sales_pipeline=sales_pipeline,
+                            meetings=meetings,
+                            visits=visits
+                        )
+
+                        matched_client_id = None
+                        matched_lead_id = None
+                        display_name = contact_name or phone
+
+                        if (
+                            match_result.get("status") == "client"
+                            and not match_result.get("requires_manual_verification")
+                            and len(match_result.get("entities", [])) == 1
+                        ):
+                            entity = match_result["entities"][0]
+                            matched_client_id = entity["entity_id"]
+                            display_name = entity.get("display_name") or display_name
+
+                        elif (
+                            match_result.get("status") == "lead"
+                            and not match_result.get("requires_manual_verification")
+                            and len(match_result.get("entities", [])) == 1
+                        ):
+                            entity = match_result["entities"][0]
+                            matched_lead_id = entity["entity_id"]
+                            display_name = entity.get("display_name") or display_name
+
+                        conversation = WhatsAppConversation(
+                            phone_e164=phone,
+                            display_name=display_name,
+                            client_id=matched_client_id,
+                            lead_id=matched_lead_id,
+                            status='OPEN',
+                            handling_mode='AI'
+                        )
+
+                        db.session.add(conversation)
+                        db.session.flush()
+
+                    elif contact_name and not conversation.display_name:
+                        conversation.display_name = contact_name
+
+                    message_type = incoming.get('type', 'UNKNOWN').upper()
+                    body = None
+                    media_id = None
+                    media_mime_type = None
+                    media_filename = None
+
+                    if message_type == 'TEXT':
+                        body = incoming.get('text', {}).get('body')
+
+                    elif message_type in (
+                        'IMAGE', 'VIDEO', 'DOCUMENT', 'AUDIO', 'STICKER'
+                    ):
+                        media = incoming.get(message_type.lower(), {})
+                        media_id = media.get('id')
+                        media_mime_type = media.get('mime_type')
+                        media_filename = media.get('filename')
+                        body = media.get('caption')
+
+                    elif message_type == 'BUTTON':
+                        body = incoming.get('button', {}).get('text')
+
+                    elif message_type == 'INTERACTIVE':
+                        interactive = incoming.get('interactive', {})
+                        reply = (
+                            interactive.get('button_reply')
+                            or interactive.get('list_reply')
+                            or {}
+                        )
+                        body = reply.get('title')
+
+                    elif message_type == 'LOCATION':
+                        location = incoming.get('location', {})
+                        body = (
+                            f"Location: {location.get('latitude')}, "
+                            f"{location.get('longitude')}"
+                        )
+
+                    else:
+                        body = f'Incoming {message_type.lower()} message'
+
+                    message = WhatsAppMessage(
+                        conversation_id=conversation.conversation_id,
+                        wa_message_id=wa_message_id,
+                        direction='INCOMING',
+                        sender_type='CUSTOMER',
+                        message_type=message_type,
+                        body=body,
+                        media_id=media_id,
+                        media_mime_type=media_mime_type,
+                        media_filename=media_filename,
+                        source='WHATSAPP',
+                        delivery_status='RECEIVED'
+                    )
+
+                    db.session.add(message)
+                    db.session.flush()
+                    conversation.last_message_at = datetime.utcnow()
+
+                    appointment_reply_handled = False
+
+                    if message_type == 'TEXT' and body:
+                        latest_appointment = WhatsAppAppointment.query.filter_by(
+                            conversation_id=conversation.conversation_id,
+                            status='ALTERNATIVE_PROPOSED'
+                        ).order_by(
+                            WhatsAppAppointment.created_at.desc()
+                        ).first()
+
+                        if latest_appointment:
+                            normalized_reply = body.strip().upper().strip(' .,!')
+
+                            if normalized_reply in ('YES', 'Y', 'YEP', 'CONFIRM', 'CONFIRMED'):
+                                latest_appointment.status = 'CONFIRMED'
+                                latest_appointment.customer_confirmed_at = datetime.utcnow()
+                                appointment_reply_handled = True
+
+                                db.session.add(WhatsAppConversationEvent(
+                                    conversation_id=conversation.conversation_id,
+                                    event_type='APPOINTMENT_CONFIRMED',
+                                    performed_by=None,
+                                    old_value='ALTERNATIVE_PROPOSED',
+                                    new_value='CONFIRMED',
+                                    details='Customer confirmed the proposed alternative slot.'
+                                ))
+
+                            elif normalized_reply in ('NO', 'N', 'NOPE', 'NOT AVAILABLE'):
+                                latest_appointment.status = 'ALTERNATIVE_REQUIRED'
+                                appointment_reply_handled = True
+
+                                db.session.add(WhatsAppConversationEvent(
+                                    conversation_id=conversation.conversation_id,
+                                    event_type='APPOINTMENT_ALTERNATIVE_DECLINED',
+                                    performed_by=None,
+                                    old_value='ALTERNATIVE_PROPOSED',
+                                    new_value='ALTERNATIVE_REQUIRED',
+                                    details='Customer declined the proposed alternative slot.'
+                                ))
+
+                    if (
+                        not appointment_reply_handled
+                        and conversation.handling_mode == 'AI'
+                        and message_type == 'TEXT'
+                        and body
+                    ):
+                        ai_reply_jobs.append((
+                            conversation.conversation_id,
+                            message.message_id,
+                            body
+                        ))
+
+        db.session.commit()
+
+        # Generate and send AI replies only after the incoming message
+        # has been safely committed.
+        for conversation_id, incoming_message_id, customer_text in ai_reply_jobs:
+            try:
+                conversation = db.session.get(
+                    WhatsAppConversation, conversation_id
+                )
+
+                if not conversation or conversation.handling_mode != 'AI':
+                    continue
+
+                if not os.getenv('OPENAI_API_KEY'):
+                    app.logger.warning(
+                        'AI routing skipped: OpenAI API key is not configured.'
+                    )
+                    continue
+
+                intent = classify_customer_intent(customer_text)
+                target_employee = None
+
+                if intent == 'SERVICE_CMC':
+                    target_employee = User.query.filter(
+                        User.full_name.ilike('%Gungun%'),
+                        User.role == 'COMMERCIALS',
+                        User.is_active == 'YES'
+                    ).first()
+
+                elif intent == 'PRODUCT_GENERAL':
+                    candidates = User.query.filter(
+                        or_(
+                            User.full_name.ilike('%Sushmita%'),
+                            User.full_name.ilike('%Minakshi%')
+                        ),
+                        User.role.in_(['COMMERCIALS', 'SALES']),
+                        User.is_active == 'YES'
+                    ).all()
+
+                    if candidates:
+                        workload = []
+                        for employee in candidates:
+                            count = WhatsAppConversation.query.filter_by(
+                                assigned_to=employee.user_id,
+                                status='OPEN'
+                            ).count()
+                            workload.append((count, employee.user_id, employee))
+
+                        target_employee = min(
+                            workload, key=lambda item: (item[0], item[1])
+                        )[2]
+
+                if intent == 'HUMAN_REQUEST':
+                    conversation.handling_mode = 'HUMAN'
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='MODE_CHANGED',
+                        old_value='AI',
+                        new_value='HUMAN',
+                        details='Customer requested a human agent.'
+                    ))
+                    db.session.commit()
+                    continue
+
+                if intent in ('SERVICE_CMC', 'PRODUCT_GENERAL'):
+                    if target_employee:
+                        old_assignee = conversation.assigned_to
+                        conversation.assigned_to = target_employee.user_id
+                        conversation.handling_mode = 'HUMAN'
+
+                        db.session.add(WhatsAppConversationEvent(
+                            conversation_id=conversation_id,
+                            event_type='ASSIGNED',
+                            old_value=str(old_assignee or ''),
+                            new_value=str(target_employee.user_id),
+                            details=f'Automatically routed: {intent}.'
+                        ))
+                        db.session.add(WhatsAppConversationEvent(
+                            conversation_id=conversation_id,
+                            event_type='MODE_CHANGED',
+                            old_value='AI',
+                            new_value='HUMAN',
+                            details=f'Human handoff: {intent}.'
+                        ))
+                        db.session.commit()
+                        continue
+
+                    app.logger.warning(
+                        'No active routing employee found for %s',
+                        intent
+                    )
+
+                access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                if not all([access_token, phone_number_id, api_version]):
+                    app.logger.warning(
+                        'AI reply skipped: WhatsApp credentials are missing.'
+                    )
+                    continue
+
+                previous_messages = (
+                    WhatsAppMessage.query
+                    .filter(
+                        WhatsAppMessage.conversation_id == conversation_id,
+                        WhatsAppMessage.message_id != incoming_message_id,
+                        WhatsAppMessage.body.isnot(None)
+                    )
+                    .order_by(WhatsAppMessage.created_at.desc())
+                    .limit(10)
+                    .all()
+                )
+
+                history = []
+                for item in reversed(previous_messages):
+                    history.append({
+                        'role': (
+                            'user' if item.direction == 'INCOMING'
+                            else 'assistant'
+                        ),
+                        'content': item.body
+                    })
+
+                ai_text = generate_ai_reply(
+                    customer_text,
+                    conversation_history=history
+                )
+
+                # Check mode again immediately before sending.
+                db.session.refresh(conversation)
+                if conversation.handling_mode != 'AI':
+                    continue
+
+                recipient = ''.join(
+                    ch for ch in conversation.phone_e164
+                    if ch.isdigit()
+                )
+
+                api_url = (
+                    f'https://graph.facebook.com/'
+                    f'{api_version}/{phone_number_id}/messages'
+                )
+
+                response = requests.post(
+                    api_url,
+                    headers={
+                        'Authorization': f'Bearer {access_token}',
+                        'Content-Type': 'application/json'
+                    },
+                    json={
+                        'messaging_product': 'whatsapp',
+                        'recipient_type': 'individual',
+                        'to': recipient,
+                        'type': 'text',
+                        'text': {
+                            'preview_url': False,
+                            'body': ai_text
+                        }
+                    },
+                    timeout=30
+                )
+
+                response.raise_for_status()
+                response_data = response.json()
+                outgoing_wa_id = (
+                    response_data.get('messages', [{}])[0].get('id')
+                )
+
+                if not outgoing_wa_id:
+                    raise RuntimeError(
+                        'Meta did not return an AI message ID.'
+                    )
+
+                db.session.add(WhatsAppMessage(
+                    conversation_id=conversation_id,
+                    wa_message_id=outgoing_wa_id,
+                    direction='OUTGOING',
+                    sender_type='AI',
+                    message_type='TEXT',
+                    body=ai_text,
+                    source='WHATSAPP_AI',
+                    delivery_status='SENT',
+                    sent_at=datetime.utcnow()
+                ))
+
+                conversation.last_message_at = datetime.utcnow()
+                db.session.commit()
+
+            except Exception:
+                db.session.rollback()
+                app.logger.exception(
+                    'WhatsApp AI reply failed for conversation %s',
+                    conversation_id
+                )
+
+        return jsonify({'status': 'received'}), 200
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('WhatsApp webhook processing failed.')
+        return jsonify({'error': 'Webhook processing failed'}), 500
+
+@app.route('/product-media')
+def product_media_library():
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        return redirect(url_for('login'))
+
+    active_user = User.query.filter_by(
+        user_id=user_id,
+        is_active='YES'
+    ).first()
+
+    if not active_user:
+        session.clear()
+        return redirect(url_for('login'))
+
+    search = request.args.get('search', '').strip()
+    category = request.args.get('category', '').strip()
+
+    # IDs that already have a newer version.
+    previous_versions = db.session.query(
+        ProductMedia.previous_version_id
+    ).filter(
+        ProductMedia.previous_version_id.isnot(None)
+    ).subquery()
+
+    query = ProductMedia.query.filter(
+        ProductMedia.is_active.is_(True),
+        ~ProductMedia.media_id.in_(
+            db.session.query(
+                previous_versions.c.previous_version_id
+            )
+        )
+    )
+
+    if search:
+        query = query.filter(
+            or_(
+                ProductMedia.product_name.ilike(f'%{search}%'),
+                ProductMedia.original_filename.ilike(f'%{search}%'),
+                ProductMedia.description.ilike(f'%{search}%')
+            )
+        )
+
+    if category:
+        query = query.filter(
+            ProductMedia.category == category
+        )
+
+    media_items = query.order_by(
+        ProductMedia.uploaded_at.desc()
+    ).all()
+
+    categories = [
+        row[0]
+        for row in db.session.query(
+            ProductMedia.category
+        ).filter(
+            ProductMedia.category.isnot(None),
+            ProductMedia.category != '',
+            ProductMedia.is_active.is_(True)
+        ).distinct().order_by(
+            ProductMedia.category
+        ).all()
+    ]
+
+    can_upload = has_access(
+        'ADMIN',
+        'SALES',
+        'COMMERCIALS'
+    )
+
+    can_archive = has_access('ADMIN')
+
+    return render_template(
+        'product_media.html',
+        media_items=media_items,
+        categories=categories,
+        search=search,
+        selected_category=category,
+        can_upload=can_upload,
+        can_archive=can_archive
+    )
+
+@app.route(
+    '/product-media/upload',
+    methods=['POST']
+)
+def upload_product_media():
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        return redirect(url_for('login'))
+
+    active_user = User.query.filter_by(
+        user_id=user_id,
+        is_active='YES'
+    ).first()
+
+    if not active_user:
+        session.clear()
+        return redirect(url_for('login'))
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('product_media_library'))
+
+    if not has_access(
+        'ADMIN',
+        'SALES',
+        'COMMERCIALS'
+    ):
+        flash('You do not have permission to upload media.')
+        return redirect(url_for('product_media_library'))
+
+    product_name = request.form.get(
+        'product_name', ''
+    ).strip()
+
+    category = request.form.get(
+        'category', ''
+    ).strip()
+
+    description = request.form.get(
+        'description', ''
+    ).strip()
+
+    caption = request.form.get(
+        'caption', ''
+    ).strip()
+
+    is_technical = (
+        request.form.get('is_technical') == 'YES'
+    )
+
+    file_storage = request.files.get('media_file')
+
+    if not product_name:
+        flash('Product name is required.')
+        return redirect(url_for('product_media_library'))
+
+    if len(product_name) > 150:
+        flash('Product name cannot exceed 150 characters.')
+        return redirect(url_for('product_media_library'))
+
+    if len(category) > 100:
+        flash('Category cannot exceed 100 characters.')
+        return redirect(url_for('product_media_library'))
+
+    try:
+        media_type, extension, file_size = validate_product_media(
+            file_storage
+        )
+
+        stored_filename = generate_product_media_filename(
+            extension
+        )
+
+        storage_path = os.path.join(
+            app.config['PRODUCT_MEDIA_FOLDER'],
+            stored_filename
+        )
+
+        file_storage.save(storage_path)
+
+        media = ProductMedia(
+            product_name=product_name,
+            category=category or None,
+            media_type=media_type,
+            original_filename=secure_filename(
+                file_storage.filename
+            ),
+            stored_filename=stored_filename,
+            description=description or None,
+            caption=caption or None,
+            version_number=1,
+            is_technical=is_technical,
+            is_active=True,
+            uploaded_by=active_user.user_id
+        )
+
+        db.session.add(media)
+        db.session.commit()
+
+        flash('Product media uploaded successfully.')
+
+    except ValueError as error:
+        flash(str(error))
+
+    except Exception:
+        db.session.rollback()
+
+        if 'storage_path' in locals() and os.path.exists(storage_path):
+            os.remove(storage_path)
+
+        app.logger.exception('Product media upload failed.')
+        flash('Upload failed. Please try again.')
+
+    return redirect(url_for('product_media_library'))
+
+@app.route('/product-media/<int:media_id>/preview')
+def preview_product_media(media_id):
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        return redirect(url_for('login'))
+
+    active_user = User.query.filter_by(
+        user_id=user_id,
+        is_active='YES'
+    ).first()
+
+    if not active_user:
+        session.clear()
+        return redirect(url_for('login'))
+
+    media = ProductMedia.query.filter_by(
+        media_id=media_id,
+        is_active=True
+    ).first_or_404()
+
+    stored_filename = os.path.basename(
+        media.stored_filename
+    )
+
+    file_path = os.path.join(
+        app.config['PRODUCT_MEDIA_FOLDER'],
+        stored_filename
+    )
+
+    if not os.path.isfile(file_path):
+        flash('Media file not found.')
+        return redirect(url_for('product_media_library'))
+
+    response = send_file(
+        file_path,
+        as_attachment=False,
+        download_name=media.original_filename
+    )
+
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+
+    return response
+
+
+@app.route('/product-media/<int:media_id>/download')
+def download_product_media(media_id):
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        return redirect(url_for('login'))
+
+    active_user = User.query.filter_by(
+        user_id=user_id,
+        is_active='YES'
+    ).first()
+
+    if not active_user:
+        session.clear()
+        return redirect(url_for('login'))
+
+    media = ProductMedia.query.filter_by(
+        media_id=media_id
+    ).first_or_404()
+
+    stored_filename = os.path.basename(
+        media.stored_filename
+    )
+
+    file_path = os.path.join(
+        app.config['PRODUCT_MEDIA_FOLDER'],
+        stored_filename
+    )
+
+    if not os.path.isfile(file_path):
+        flash('Media file not found.')
+        return redirect(url_for('product_media_library'))
+
+    return send_file(
+        file_path,
+        as_attachment=True,
+        download_name=media.original_filename
+    )
+
+
+@app.route('/product-media/<int:media_id>/history')
+def product_media_history(media_id):
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        return redirect(url_for('login'))
+
+    active_user = User.query.filter_by(
+        user_id=user_id,
+        is_active='YES'
+    ).first()
+
+    if not active_user:
+        session.clear()
+        return redirect(url_for('login'))
+
+    media = ProductMedia.query.filter_by(
+        media_id=media_id
+    ).first_or_404()
+
+    # Walk backwards to the first version.
+    root_media = media
+
+    while root_media.previous_version_id:
+        previous = db.session.get(
+            ProductMedia,
+            root_media.previous_version_id
+        )
+
+        if not previous:
+            break
+
+        root_media = previous
+
+    # Retrieve all versions belonging to this chain.
+    versions = []
+    current = root_media
+    visited = set()
+
+    while current and current.media_id not in visited:
+
+        visited.add(current.media_id)
+        versions.append(current)
+
+        current = ProductMedia.query.filter_by(
+            previous_version_id=current.media_id
+        ).order_by(
+            ProductMedia.version_number.desc()
+        ).first()
+
+    versions.sort(
+        key=lambda item: item.version_number,
+        reverse=True
+    )
+
+    uploader_ids = {
+        item.uploaded_by for item in versions
+    }
+
+    uploaders = {
+        user.user_id: (
+            user.full_name or user.username
+        )
+        for user in User.query.filter(
+            User.user_id.in_(uploader_ids)
+        ).all()
+    }
+
+    return render_template(
+        'product_media_history.html',
+        media=media,
+        versions=versions,
+        uploaders=uploaders
+    )
+
+@app.route(
+    '/product-media/<int:media_id>/new-version',
+    methods=['POST']
+)
+def upload_product_media_version(media_id):
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        return redirect(url_for('login'))
+
+    active_user = User.query.filter_by(
+        user_id=user_id,
+        is_active='YES'
+    ).first()
+
+    if not active_user:
+        session.clear()
+        return redirect(url_for('login'))
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('product_media_library'))
+    if not has_access(
+        'ADMIN',
+        'SALES',
+        'COMMERCIALS'
+    ):
+        flash('You do not have permission to upload versions.')
+        return redirect(url_for('product_media_library'))
+
+    previous = ProductMedia.query.filter_by(
+        media_id=media_id,
+        is_active=True
+    ).first_or_404()
+
+    file_storage = request.files.get('media_file')
+
+    try:
+        media_type, extension, file_size = validate_product_media(
+            file_storage
+        )
+
+        stored_filename = generate_product_media_filename(
+            extension
+        )
+
+        storage_path = os.path.join(
+            app.config['PRODUCT_MEDIA_FOLDER'],
+            stored_filename
+        )
+
+        file_storage.save(storage_path)
+
+        new_version = ProductMedia(
+            product_name=previous.product_name,
+            category=previous.category,
+            media_type=media_type,
+            original_filename=secure_filename(
+                file_storage.filename
+            ),
+            stored_filename=stored_filename,
+            description=previous.description,
+            caption=previous.caption,
+            version_number=previous.version_number + 1,
+            previous_version_id=previous.media_id,
+            is_technical=previous.is_technical,
+            is_active=True,
+            uploaded_by=active_user.user_id
+        )
+
+        db.session.add(new_version)
+        db.session.commit()
+
+        flash(
+            f'New version V{new_version.version_number} uploaded successfully.'
+        )
+
+    except ValueError as error:
+        flash(str(error))
+
+    except Exception:
+        db.session.rollback()
+
+        if 'storage_path' in locals() and os.path.exists(storage_path):
+            os.remove(storage_path)
+
+        app.logger.exception(
+            'Product media version upload failed.'
+        )
+
+        flash('Version upload failed. Please try again.')
+
+    return redirect(
+        url_for(
+            'product_media_history',
+            media_id=media_id
+        )
+    )
+
+@app.route(
+    '/product-media/<int:media_id>/archive',
+    methods=['POST']
+)
+def archive_product_media(media_id):
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        return redirect(url_for('login'))
+
+    active_user = User.query.filter_by(
+        user_id=user_id,
+        is_active='YES'
+    ).first()
+
+    if not active_user:
+        session.clear()
+        return redirect(url_for('login'))
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('product_media_library'))
+    if not has_access('ADMIN'):
+        flash('Only Admin can archive product media.')
+        return redirect(url_for('product_media_library'))
+
+    media = ProductMedia.query.filter_by(
+        media_id=media_id,
+        is_active=True
+    ).first_or_404()
+
+    # Find the first version in this version chain.
+    root_media = media
+
+    while root_media.previous_version_id:
+
+        previous = db.session.get(
+            ProductMedia,
+            root_media.previous_version_id
+        )
+
+        if not previous:
+            break
+
+        root_media = previous
+
+    # Collect every version belonging to this chain.
+    versions_to_archive = [root_media]
+    visited = {root_media.media_id}
+    index = 0
+
+    while index < len(versions_to_archive):
+
+        current = versions_to_archive[index]
+        index += 1
+
+        children = ProductMedia.query.filter_by(
+            previous_version_id=current.media_id
+        ).all()
+
+        for child in children:
+
+            if child.media_id not in visited:
+
+                visited.add(child.media_id)
+                versions_to_archive.append(child)
+
+    # Archive every version without deleting its file.
+    archive_time = datetime.utcnow()
+
+    for version in versions_to_archive:
+
+        version.is_active = False
+        version.archived_at = archive_time
+        version.archived_by = active_user.user_id
+
+    try:
+
+        db.session.commit()
+
+        flash('Product media and its version history archived successfully.')
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            'Product media archive failed.'
+        )
+
+        flash('Unable to archive product media.')
+
+    return redirect(url_for('product_media_library'))
 
 @app.route('/manage-users')
 def manage_users():
@@ -4616,7 +6704,7 @@ def add_lead():
 
         base_query = Lead.query.filter(
 
-            db.or_(
+            or_(
 
                 Lead.record_owner == session["username"],
 
@@ -4658,7 +6746,7 @@ def add_lead():
 
         base_query = Lead.query.filter(
 
-            db.or_(
+            or_(
 
                 Lead.record_owner.in_(usernames),
 
@@ -5613,7 +7701,7 @@ def add_meeting():
 
         base_query = Meeting.query.filter(
 
-            db.or_(
+            or_(
 
                 Meeting.record_owner == session["username"],
 
@@ -5659,7 +7747,7 @@ def add_meeting():
 
         base_query = Meeting.query.filter(
 
-            db.or_(
+            or_(
 
                 Meeting.record_owner.in_(usernames),
 
@@ -9771,7 +11859,7 @@ def add_proposal_payment(proposal_id):
 
         if payment_amount > balance:
             raise ValueError(
-                f"Payment exceeds balance due of ₹{balance:.2f}."
+                f"Payment exceeds balance due of ?{balance:.2f}."
             )
 
         payment = ProposalPaymentHistory(
@@ -9821,7 +11909,7 @@ def edit_proposal_payment(payment_id):
         if not payment_mode or not collected_by:
             raise ValueError("Payment Mode and Collected By are required.")
 
-        
+
 
         payable, received, balance = get_proposal_payment_summary(
             proposal, exclude_payment_id=payment.payment_id
@@ -9829,7 +11917,7 @@ def edit_proposal_payment(payment_id):
 
         if payment_amount > balance:
             raise ValueError(
-                f"Payment exceeds balance due of ₹{balance:.2f}."
+                f"Payment exceeds balance due of ?{balance:.2f}."
             )
 
         payment.payment_date = payment_date
@@ -21064,6 +23152,466 @@ def optimize_route():
 
     })
 
+class WhatsAppAppointment(db.Model):
+
+    __tablename__ = "whatsapp_appointments"
+
+    appointment_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey("whatsapp_conversations.conversation_id"),
+        nullable=False,
+        index=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=True,
+        index=True
+    )
+
+    appointment_type = db.Column(
+        db.String(20),
+        nullable=False,
+        default="SERVICE"
+    )
+
+    requested_date = db.Column(
+        db.Date,
+        nullable=False
+    )
+
+    requested_slot = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    proposed_date = db.Column(
+        db.Date,
+        nullable=True
+    )
+
+    proposed_slot = db.Column(
+        db.String(20),
+        nullable=True
+    )
+
+    status = db.Column(
+        db.String(30),
+        nullable=False,
+        default="PENDING_EMPLOYEE",
+        index=True
+    )
+
+    employee_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True,
+        index=True
+    )
+
+    employee_note = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    customer_confirmed_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+class WhatsAppServiceReminder(db.Model):
+
+    __tablename__ = "whatsapp_service_reminders"
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "client_id",
+            "service_due_date",
+            name="uq_whatsapp_service_reminder_cycle"
+        ),
+    )
+
+    reminder_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=False,
+        index=True
+    )
+
+    service_due_date = db.Column(
+        db.Date,
+        nullable=False
+    )
+
+    recipient_phone = db.Column(
+        db.String(30),
+        nullable=False
+    )
+
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="PENDING"
+    )
+
+    wa_message_id = db.Column(
+        db.String(255),
+        nullable=True
+    )
+
+    sent_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    error = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    attempt_started_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+@app.route("/admin/service-reminders")
+def admin_service_reminders():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") not in ("ADMIN", "COMMERCIALS"):
+        return redirect(url_for("dashboard"))
+
+    counts = {
+        status: WhatsAppServiceReminder.query.filter_by(
+            status=status
+        ).count()
+        for status in (
+            "PENDING",
+            "SENDING",
+            "SENT",
+            "FAILED",
+            "REVIEW_REQUIRED"
+        )
+    }
+
+    reminders = (
+        db.session.query(
+            WhatsAppServiceReminder,
+            Client.client_name
+        )
+        .outerjoin(
+            Client,
+            WhatsAppServiceReminder.client_id == Client.client_id
+        )
+        .order_by(
+            WhatsAppServiceReminder.created_at.desc()
+        )
+        .limit(500)
+        .all()
+    )
+
+    return render_template(
+        "admin_service_reminders.html",
+        counts=counts,
+        reminders=reminders
+    )
+
+
+def process_service_due_reminders(clients=None):
+    """
+    Send one approved WhatsApp template reminder per service cycle.
+    Safe to call repeatedly; successful reminders are never resent.
+    """
+
+    today = date.today()
+
+    access_token = os.getenv("WHATSAPP_ACCESS_TOKEN")
+    phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID")
+    api_version = os.getenv("WHATSAPP_GRAPH_API_VERSION")
+    template_name = os.getenv("WHATSAPP_SERVICE_TEMPLATE_NAME")
+    template_language = os.getenv(
+        "WHATSAPP_SERVICE_TEMPLATE_LANGUAGE",
+        "en"
+    )
+
+    if not all([
+        access_token,
+        phone_number_id,
+        api_version,
+        template_name
+    ]):
+        app.logger.warning(
+            "Service reminders skipped: WhatsApp credentials or "
+            "approved service template are not configured."
+        )
+        return {
+            "sent": 0,
+            "skipped": 0,
+            "failed": 0,
+            "reason": "WhatsApp template/configuration missing"
+        }
+
+    summary = {
+        "sent": 0,
+        "skipped": 0,
+        "failed": 0
+    }
+
+    if clients is None:
+        clients = Client.query.all()
+
+    for client in clients:
+
+        interval = client.service_interval_days
+
+        if not interval or interval <= 0:
+            summary["skipped"] += 1
+            continue
+
+        update_client_status(client)
+
+        if client.service_due != "YES":
+            summary["skipped"] += 1
+            continue
+
+        base_date = (
+            client.last_service_date
+            or client.activation_date
+        )
+
+        if not base_date:
+            summary["skipped"] += 1
+            continue
+
+        due_date = base_date + timedelta(days=interval)
+
+        if due_date > today:
+            summary["skipped"] += 1
+            continue
+
+        phone_matches = extract_phone_numbers(
+            client.mobile_no
+        )
+
+        # Never guess which number belongs to the customer.
+        if len(phone_matches) != 1:
+            summary["skipped"] += 1
+            continue
+
+        recipient = phone_matches[0]["phone_e164"]
+        recipient_digits = "".join(
+            ch for ch in recipient if ch.isdigit()
+        )
+
+        reminder = WhatsAppServiceReminder.query.filter_by(
+            client_id=client.client_id,
+            service_due_date=due_date
+        ).first()
+
+        if reminder and reminder.status == "SENT":
+            summary["skipped"] += 1
+            continue
+
+        if reminder and reminder.status == "SENDING":
+            if (
+                reminder.attempt_started_at
+                and datetime.utcnow() - reminder.attempt_started_at
+                > timedelta(minutes=30)
+            ):
+                reminder.status = "REVIEW_REQUIRED"
+                reminder.error = (
+                    "Previous send attempt is stale. "
+                    "Verify delivery with Meta before retrying."
+                )
+                db.session.commit()
+
+            summary["skipped"] += 1
+            continue
+
+        if reminder and reminder.status == "REVIEW_REQUIRED":
+            summary["skipped"] += 1
+            continue
+
+        if not reminder:
+            reminder = WhatsAppServiceReminder(
+                client_id=client.client_id,
+                service_due_date=due_date,
+                recipient_phone=recipient,
+                status="PENDING"
+            )
+            db.session.add(reminder)
+            db.session.commit()
+
+        reminder.recipient_phone = recipient
+        reminder.status = "SENDING"
+        reminder.attempt_started_at = datetime.utcnow()
+        reminder.error = None
+        db.session.commit()
+
+        try:
+            response = requests.post(
+                (
+                    f"https://graph.facebook.com/"
+                    f"{api_version}/{phone_number_id}/messages"
+                ),
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "messaging_product": "whatsapp",
+                    "to": recipient_digits,
+                    "type": "template",
+                    "template": {
+                        "name": template_name,
+                        "language": {
+                            "code": template_language
+                        }
+                    }
+                },
+                timeout=20
+            )
+
+            response_data = response.json()
+
+            if not response.ok:
+                raise RuntimeError(
+                    str(response_data)[:2000]
+                )
+
+            messages = response_data.get("messages", [])
+            wa_message_id = (
+                messages[0].get("id")
+                if messages else None
+            )
+
+            if not wa_message_id:
+                raise RuntimeError(
+                    "Meta did not return a WhatsApp message ID."
+                )
+
+            reminder.status = "SENT"
+            reminder.wa_message_id = wa_message_id
+            reminder.sent_at = datetime.utcnow()
+            reminder.error = None
+
+            db.session.commit()
+            summary["sent"] += 1
+
+        except Exception as exc:
+            db.session.rollback()
+
+            reminder = WhatsAppServiceReminder.query.filter_by(
+                client_id=client.client_id,
+                service_due_date=due_date
+            ).first()
+
+            if reminder:
+                reminder.status = "FAILED"
+                reminder.error = str(exc)[:2000]
+                db.session.commit()
+
+            app.logger.exception(
+                "Service reminder failed for client_id=%s",
+                client.client_id
+            )
+            summary["failed"] += 1
+
+    return summary
+
+
+def get_service_due_reminder_dry_run(clients=None):
+    """Preview eligible service reminders without DB writes or WhatsApp sends."""
+    today = date.today()
+
+    if clients is None:
+        clients = Client.query.all()
+
+    report = {
+        "eligible": 0,
+        "skipped": 0,
+        "already_sent": 0,
+        "customers": []
+    }
+
+    for client in clients:
+        interval = client.service_interval_days
+        base_date = client.last_service_date or client.activation_date
+
+        if not interval or interval <= 0 or not base_date:
+            report["skipped"] += 1
+            continue
+
+        due_date = base_date + timedelta(days=interval)
+
+        if due_date > today:
+            report["skipped"] += 1
+            continue
+
+        phone_matches = extract_phone_numbers(client.mobile_no)
+
+        if len(phone_matches) != 1:
+            report["skipped"] += 1
+            continue
+
+        reminder = WhatsAppServiceReminder.query.filter_by(
+            client_id=client.client_id,
+            service_due_date=due_date
+        ).first()
+
+        if reminder and reminder.status == "SENT":
+            report["already_sent"] += 1
+            continue
+
+        if reminder and reminder.status in (
+            "SENDING",
+            "REVIEW_REQUIRED"
+        ):
+            report["skipped"] += 1
+            continue
+
+        report["eligible"] += 1
+        report["customers"].append({
+            "client_id": client.client_id,
+            "client_name": client.client_name,
+            "due_date": due_date.isoformat(),
+            "phone_valid": True
+        })
+
+    return report
+
+
 if __name__ == "__main__":
 
     debug_mode = os.getenv("RENDER") is None
@@ -21073,4 +23621,3 @@ if __name__ == "__main__":
         port=5000,
         debug=debug_mode
     )
-

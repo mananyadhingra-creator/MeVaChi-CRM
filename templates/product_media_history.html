@@ -1,0 +1,236 @@
+﻿
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Version History | MeVaChi CRM</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/mevachi-crm.css') }}">
+
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        .history-card {
+            border: 1px solid #e8eaf0;
+            border-radius: 14px;
+        }
+    </style>
+
+</head>
+
+<body class="mevachi-app">
+
+<div class="container py-4">
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+
+        <div>
+            <h2 class="fw-bold mb-1">Version History</h2>
+            <p class="text-muted mb-0">
+                {{ media.product_name }}
+            </p>
+        </div>
+
+        <a href="{{ url_for('product_media_library') }}"
+           class="btn btn-outline-secondary">
+
+            <i class="bi bi-arrow-left"></i>
+            Back to Library
+
+        </a>
+
+    </div>
+
+
+    <div class="card history-card shadow-sm p-4 mb-4">
+
+        <h5 class="fw-bold mb-2">
+            {{ media.original_filename }}
+        </h5>
+
+        {% if media.category %}
+            <span class="badge bg-light text-dark">
+                {{ media.category }}
+            </span>
+        {% endif %}
+
+        {% if media.description %}
+            <p class="text-muted mt-3 mb-0">
+                {{ media.description }}
+            </p>
+        {% endif %}
+
+    </div>
+
+    {% if versions and versions[0].is_active and session.get('role') in ['ADMIN', 'SALES', 'COMMERCIALS'] %}
+
+    <div class="card history-card shadow-sm p-4 mb-4">
+
+        <h5 class="fw-bold mb-3">
+            <i class="bi bi-arrow-repeat"></i>
+            Upload New Version
+        </h5>
+
+        <form action="{{ url_for('upload_product_media_version', media_id=versions[0].media_id) }}"
+              method="POST"
+              enctype="multipart/form-data">
+
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+
+            <div class="mb-3">
+
+                <label class="form-label">
+                    Select Updated File
+                </label>
+
+                <input type="file"
+                       name="media_file"
+                       class="form-control"
+                       accept=".jpg,.jpeg,.png,.webp,.mp4,.pdf"
+                       required>
+
+                <small class="text-muted">
+                    Images: 10 MB | Videos: 100 MB | PDFs: 25 MB
+                </small>
+
+            </div>
+
+            <button type="submit" class="btn btn-dark">
+                <i class="bi bi-upload"></i>
+                Upload New Version
+            </button>
+
+        </form>
+
+    </div>
+
+    {% endif %}
+
+    <h5 class="fw-bold mb-3">All Versions</h5>
+
+    <div class="card history-card shadow-sm">
+
+        <div class="table-responsive">
+
+            <table class="table table-hover align-middle mb-0">
+
+                <thead class="table-light">
+
+                    <tr>
+                        <th>Version</th>
+                        <th>Filename</th>
+                        <th>Uploaded By</th>
+                        <th>Uploaded At</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    {% for version in versions %}
+
+                    <tr>
+
+                        <td>
+                            <strong>V{{ version.version_number }}</strong>
+                        </td>
+
+                        <td>
+                            {{ version.original_filename }}
+                        </td>
+
+                        <td>
+                            {{ uploaders.get(version.uploaded_by, 'Unknown') }}
+                        </td>
+
+                        <td>
+                            {{ version.uploaded_at.strftime('%d %b %Y, %I:%M %p') }}
+                        </td>
+
+                        <td>
+
+                            {% if version.is_active %}
+                                <span class="badge bg-success">
+                                    Active
+                                </span>
+                            {% else %}
+                                <span class="badge bg-secondary">
+                                    Archived
+                                </span>
+                            {% endif %}
+
+                        </td>
+
+                        <td>
+
+                            {% if version.is_active %}
+
+                                <a href="{{ url_for('preview_product_media', media_id=version.media_id) }}"
+                                   class="btn btn-sm btn-outline-primary"
+                                   target="_blank"
+                                   title="Preview">
+
+                                    <i class="bi bi-eye"></i>
+
+                                </a>
+
+                            {% endif %}
+
+                            <a href="{{ url_for('download_product_media', media_id=version.media_id) }}"
+                               class="btn btn-sm btn-outline-dark"
+                               title="Download">
+
+                                <i class="bi bi-download"></i>
+
+                            </a>
+
+                        </td>
+
+                    </tr>
+
+                    {% else %}
+
+                    <tr>
+
+                        <td colspan="6"
+                            class="text-center text-muted py-4">
+
+                            No version history found.
+
+                        </td>
+
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
+</div>
+
+</body>
+</html>
