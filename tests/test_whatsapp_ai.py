@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch, Mock
 
-from whatsapp_ai import generate_ai_reply, classify_customer_intent
+from whatsapp_ai import generate_ai_reply, classify_customer_intent, classify_appointment_reply
 
 
 class TestWhatsAppAI(unittest.TestCase):
@@ -136,6 +136,84 @@ class TestWhatsAppIntentClassification(unittest.TestCase):
         with self.assertRaises(Exception):
             classify_customer_intent("Need help")
 
+
+
+class TestAppointmentReplyClassification(unittest.TestCase):
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_missing_api_key(self):
+        with self.assertRaises(RuntimeError):
+            classify_appointment_reply(
+                "Haan ji, date theek hai",
+                "2026-12-30",
+                "SECOND_HALF"
+            )
+
+    @patch("whatsapp_ai.requests.post")
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"})
+    def test_natural_hinglish_confirmation(self, mock_post):
+        mock_post.return_value.json.return_value = {
+            "choices": [{"message": {"content": "CONFIRM"}}]
+        }
+
+        result = classify_appointment_reply(
+            "Haan ji, ye date mere liye bilkul theek hai.",
+            "2026-12-30",
+            "SECOND_HALF"
+        )
+
+        self.assertEqual(result, "CONFIRM")
+        messages = mock_post.call_args.kwargs["json"]["messages"]
+        self.assertIn("2026-12-30", messages[0]["content"])
+        self.assertIn("SECOND_HALF", messages[0]["content"])
+
+    @patch("whatsapp_ai.requests.post")
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"})
+    def test_natural_hindi_decline(self, mock_post):
+        mock_post.return_value.json.return_value = {
+            "choices": [{"message": {"content": "DECLINE"}}]
+        }
+
+        self.assertEqual(
+            classify_appointment_reply(
+                "Nahi ji, us din possible nahi hoga. Koi doosri date bata dijiye.",
+                "2026-12-30",
+                "SECOND_HALF"
+            ),
+            "DECLINE"
+        )
+
+    @patch("whatsapp_ai.requests.post")
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"})
+    def test_ambiguous_reply_returns_unclear(self, mock_post):
+        mock_post.return_value.json.return_value = {
+            "choices": [{"message": {"content": "UNCLEAR"}}]
+        }
+
+        self.assertEqual(
+            classify_appointment_reply(
+                "Okay ji, main check karke batati hoon.",
+                "2026-12-30",
+                "SECOND_HALF"
+            ),
+            "UNCLEAR"
+        )
+
+    @patch("whatsapp_ai.requests.post")
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"})
+    def test_unexpected_model_output_returns_unclear(self, mock_post):
+        mock_post.return_value.json.return_value = {
+            "choices": [{"message": {"content": "MAYBE"}}]
+        }
+
+        self.assertEqual(
+            classify_appointment_reply(
+                "Maybe, let me see",
+                "2026-12-30",
+                "SECOND_HALF"
+            ),
+            "UNCLEAR"
+        )
 
 
 if __name__ == "__main__":

@@ -135,7 +135,7 @@
 
                         <td>
 
-                            {{ client.contact_no }}
+                            {% set phone_link = client.contact_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ client.contact_no }}</a>{% else %}{{ client.contact_no }}{% endif %}
 
                         </td>
 

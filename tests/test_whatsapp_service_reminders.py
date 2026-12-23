@@ -19,6 +19,7 @@ class TestWhatsAppServiceReminders(TestCase):
 
     def setUp(self):
         self.env = patch.dict(os.environ, {
+            "WHATSAPP_OUTBOUND_ENABLED": "YES",
             "WHATSAPP_ACCESS_TOKEN": "test_token",
             "WHATSAPP_PHONE_NUMBER_ID": "test_phone_id",
             "WHATSAPP_GRAPH_API_VERSION": "vXX.X",

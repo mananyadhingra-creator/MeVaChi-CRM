@@ -62,7 +62,7 @@
 
             <tr>
                 <th>Phone No Client</th>
-                <td>{{ proposal.phone_no_client }}</td>
+                <td>{% set phone_link = proposal.phone_no_client | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ proposal.phone_no_client }}</a>{% else %}{{ proposal.phone_no_client }}{% endif %}</td>
             </tr>
 
             <tr>
@@ -112,7 +112,7 @@
 
             <tr>
                 <th>Phone No Source</th>
-                <td>{{ proposal.phone_no_source }}</td>
+                <td>{% set phone_link = proposal.phone_no_source | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ proposal.phone_no_source }}</a>{% else %}{{ proposal.phone_no_source }}{% endif %}</td>
             </tr>
 
             <tr>
@@ -122,7 +122,7 @@
 
             <tr>
                 <th>Phone No Contact Person</th>
-                <td>{{ proposal.phone_no_contact_person }}</td>
+                <td>{% set phone_link = proposal.phone_no_contact_person | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ proposal.phone_no_contact_person }}</a>{% else %}{{ proposal.phone_no_contact_person }}{% endif %}</td>
             </tr>
 
         </table>

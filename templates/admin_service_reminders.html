@@ -72,7 +72,7 @@
                         <tr>
                             <td>{{ client_name or ('Client #' ~ reminder.client_id) }}</td>
                             <td>{{ reminder.service_due_date.strftime('%d %b %Y') }}</td>
-                            <td>{{ reminder.recipient_phone }}</td>
+                            <td>{% set phone_link = reminder.recipient_phone | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ reminder.recipient_phone }}</a>{% else %}{{ reminder.recipient_phone }}{% endif %}</td>
                             <td>
                                 <span class="badge
                                     {% if reminder.status == 'SENT' %}bg-success

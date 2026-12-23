@@ -991,6 +991,11 @@
                             PI Sent
                         </option>
 
+                        <option value="Installed"
+                            >
+                            Installed
+                        </option>
+
                     </select>
 
                 </div>
@@ -1165,6 +1170,11 @@
                         <option value="PI Sent"
                             {% if request.args.get('status') == 'PI Sent' %}selected{% endif %}>
                             PI Sent
+                        </option>
+
+                        <option value="Installed"
+                            {% if request.args.get('status') == 'Installed' %}selected{% endif %}>
+                            Installed
                         </option>
 
                     </select>

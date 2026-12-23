@@ -302,7 +302,7 @@ installations|length
 
                     <td>
 
-                        {{ lead.phone }}
+                        {% set phone_link = lead.phone | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ lead.phone }}</a>{% else %}{{ lead.phone }}{% endif %}
 
                     </td>
 
@@ -422,7 +422,7 @@ installations|length
 
                     <td>{{ meeting.firm_name }}</td>
 
-                    <td>{{ meeting.contact_no }}</td>
+                    <td>{% set phone_link = meeting.contact_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ meeting.contact_no }}</a>{% else %}{{ meeting.contact_no }}{% endif %}</td>
 
                     <td>{{ meeting.meeting_status }}</td>
 
@@ -534,7 +534,7 @@ installations|length
 
                     <td>{{ visit.person_name }}</td>
 
-                    <td>{{ visit.contact_no }}</td>
+                    <td>{% set phone_link = visit.contact_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ visit.contact_no }}</a>{% else %}{{ visit.contact_no }}{% endif %}</td>
 
                     <td>{{ visit.state }}</td>
 
@@ -852,7 +852,7 @@ installations|length
 
                     <td>{{ sale.project_stage }}</td>
 
-                    <td>{{ sale.contact_no }}</td>
+                    <td>{% set phone_link = sale.contact_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ sale.contact_no }}</a>{% else %}{{ sale.contact_no }}{% endif %}</td>
 
                     <td>{{ sale.record_owner }}</td>
 
@@ -1055,7 +1055,7 @@ installations|length
 
                     <td>{{ client.client_name }}</td>
 
-                    <td>{{ client.mobile_no }}</td>
+                    <td>{% set phone_link = client.mobile_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ client.mobile_no }}</a>{% else %}{{ client.mobile_no }}{% endif %}</td>
 
                     <td>{{ client.product }}</td>
 

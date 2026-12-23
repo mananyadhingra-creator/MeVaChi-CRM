@@ -123,6 +123,19 @@
 
 <body>
 
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="container-fluid px-4 pt-3">
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category if category in ['success', 'danger', 'warning', 'info', 'primary', 'secondary'] else 'info' }} alert-dismissible fade show" role="alert">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
     <div class="page-header">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
 
@@ -648,7 +661,17 @@
 
                                         <div class="d-flex justify-content-between align-items-center mb-2">
                                             <strong class="small">{{ appointment.appointment_type }}</strong>
-                                            <span class="badge text-bg-light">{{ appointment.status }}</span>
+                                            {% if appointment.appointment_id in review_appointment_ids %}
+                                                <span class="badge text-bg-danger">Employee Review Required</span>
+                                            {% elif appointment.status == 'CONFIRMED' %}
+                                                <span class="badge text-bg-success">Confirmed</span>
+                                            {% elif appointment.status == 'ALTERNATIVE_REQUIRED' %}
+                                                <span class="badge text-bg-warning">Alternative Needed</span>
+                                            {% elif appointment.status == 'ALTERNATIVE_PROPOSED' %}
+                                                <span class="badge text-bg-info">Awaiting Customer</span>
+                                            {% else %}
+                                                <span class="badge text-bg-light">{{ appointment.status }}</span>
+                                            {% endif %}
                                         </div>
 
                                         <div class="small mb-1">

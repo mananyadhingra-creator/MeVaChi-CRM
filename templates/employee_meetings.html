@@ -218,7 +218,7 @@
 
                             <td>{{ meeting.firm_name }}</td>
 
-                            <td>{{ meeting.contact_no }}</td>
+                            <td>{% set phone_link = meeting.contact_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ meeting.contact_no }}</a>{% else %}{{ meeting.contact_no }}{% endif %}</td>
 
                             <td>{{ meeting.date_of_meeting }}</td>
 

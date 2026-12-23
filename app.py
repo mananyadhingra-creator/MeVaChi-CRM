@@ -30,8 +30,8 @@ from whatsapp_media_utils import (
     generate_product_media_filename
 )
 from whatsapp_db import match_customer_records
-from whatsapp_utils import extract_phone_numbers
-from whatsapp_ai import generate_ai_reply, classify_customer_intent
+from whatsapp_utils import extract_phone_numbers, normalize_indian_mobile
+from whatsapp_ai import generate_ai_reply, classify_customer_intent, classify_appointment_reply
 
 from zoneinfo import ZoneInfo
 
@@ -44,6 +44,16 @@ from dotenv import load_dotenv
 load_dotenv()
 
 app = Flask(__name__)
+
+def whatsapp_outbound_enabled():
+    return os.getenv(
+        'WHATSAPP_OUTBOUND_ENABLED', 'NO'
+    ).strip().upper() == 'YES'
+
+app.add_template_filter(
+    normalize_indian_mobile,
+    "phone_e164"
+)
 
 UPLOAD_FOLDER = os.path.join(
     app.root_path,
@@ -222,7 +232,11 @@ def update_client_status(client):
 
     client.service_due = (
         'YES'
-        if client.last_service_days >= client.service_interval_days
+        if (
+            client.service_interval_days is not None
+            and client.service_interval_days > 0
+            and client.last_service_days >= client.service_interval_days
+        )
         else 'NO'
     )
 
@@ -4676,6 +4690,7 @@ def whatsapp_inbox():
     selected_conversation = None
     messages = []
     appointments = []
+    review_appointment_ids = set()
 
     conversation_id = request.args.get('conversation_id', type=int)
 
@@ -4697,6 +4712,48 @@ def whatsapp_inbox():
                 WhatsAppAppointment.created_at.desc()
             ).all()
 
+            review_events = WhatsAppConversationEvent.query.filter_by(
+                conversation_id=conversation_id,
+                event_type='APPOINTMENT_REPLY_REVIEW_REQUIRED'
+            ).order_by(
+                WhatsAppConversationEvent.created_at.asc()
+            ).all()
+
+            resolved_events = WhatsAppConversationEvent.query.filter_by(
+                conversation_id=conversation_id,
+                event_type='APPOINTMENT_REPLY_REVIEW_RESOLVED'
+            ).order_by(
+                WhatsAppConversationEvent.created_at.asc()
+            ).all()
+
+            latest_review_by_appointment = {}
+            latest_resolution_by_appointment = {}
+
+            for event in review_events:
+                if event.details and event.details.startswith('appointment_id='):
+                    appointment_key = event.details.split(';', 1)[0]
+                    latest_review_by_appointment[appointment_key] = event
+
+            for event in resolved_events:
+                if event.details and event.details.startswith('appointment_id='):
+                    appointment_key = event.details.split(';', 1)[0]
+                    latest_resolution_by_appointment[appointment_key] = event
+
+            review_appointment_ids = set()
+
+            for appointment_key, review_event in latest_review_by_appointment.items():
+                resolution_event = latest_resolution_by_appointment.get(appointment_key)
+
+                if (
+                    resolution_event is None
+                    or review_event.created_at > resolution_event.created_at
+                ):
+                    appointment_id_text = appointment_key.replace('appointment_id=', '')
+
+                    if appointment_id_text.isdigit():
+                        review_appointment_ids.add(int(appointment_id_text))
+
+
     return render_template(
         'whatsapp.html',
         conversations=conversations,
@@ -4704,6 +4761,7 @@ def whatsapp_inbox():
         selected_conversation=selected_conversation,
         messages=messages,
         appointments=appointments,
+        review_appointment_ids=review_appointment_ids,
         today_date=datetime.utcnow().date().isoformat()
     )
 
@@ -4825,7 +4883,9 @@ def whatsapp_send_message(conversation_id):
             'whatsapp_inbox',
             conversation_id=conversation_id
         ))
-
+    if not whatsapp_outbound_enabled():
+        flash('WhatsApp sending is temporarily disabled.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
     conversation = WhatsAppConversation.query.get_or_404(
         conversation_id
     )
@@ -5028,7 +5088,9 @@ def whatsapp_appointment_action(conversation_id, appointment_id):
     if not validate_csrf_token():
         flash('Security validation failed. Please try again.')
         return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
-
+    if not whatsapp_outbound_enabled():
+        flash('WhatsApp sending is temporarily disabled.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
     appointment = WhatsAppAppointment.query.filter_by(
         appointment_id=appointment_id,
         conversation_id=conversation_id
@@ -5093,42 +5155,50 @@ def whatsapp_appointment_action(conversation_id, appointment_id):
     phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
     api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
 
-    if not all([access_token, phone_number_id, api_version]):
-        flash('WhatsApp API credentials are not configured. No appointment notification was sent.')
-        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+    mock_send = (
+        os.getenv('APP_ENV', '').lower() == 'development'
+        and os.getenv('WHATSAPP_MOCK_SEND', '').upper() == 'YES'
+    )
 
     recipient = ''.join(ch for ch in conversation.phone_e164 if ch.isdigit())
     if not recipient:
         flash('Customer phone number is invalid.')
         return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
 
+    if not mock_send and not all([access_token, phone_number_id, api_version]):
+        flash('WhatsApp API credentials are not configured. No appointment notification was sent.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
     try:
-        response = requests.post(
-            f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
-            headers={
-                'Authorization': f'Bearer {access_token}',
-                'Content-Type': 'application/json'
-            },
-            json={
-                'messaging_product': 'whatsapp',
-                'recipient_type': 'individual',
-                'to': recipient,
-                'type': 'text',
-                'text': {'preview_url': False, 'body': message_text}
-            },
-            timeout=20
-        )
+        wa_message_id = None
 
-        response_data = response.json()
-        if not response.ok:
-            app.logger.error('Appointment WhatsApp send failed: %s', response_data)
-            flash('WhatsApp could not send the appointment update.')
-            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+        if not mock_send:
+            response = requests.post(
+                f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                headers={
+                    'Authorization': f'Bearer {access_token}',
+                    'Content-Type': 'application/json'
+                },
+                json={
+                    'messaging_product': 'whatsapp',
+                    'recipient_type': 'individual',
+                    'to': recipient,
+                    'type': 'text',
+                    'text': {'preview_url': False, 'body': message_text}
+                },
+                timeout=20
+            )
 
-        wa_message_id = response_data.get('messages', [{}])[0].get('id')
-        if not wa_message_id:
-            flash('Meta did not return a message ID. Appointment was not updated.')
-            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+            response_data = response.json()
+            if not response.ok:
+                app.logger.error('Appointment WhatsApp send failed: %s', response_data)
+                flash('WhatsApp could not send the appointment update.')
+                return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+            wa_message_id = response_data.get('messages', [{}])[0].get('id')
+            if not wa_message_id:
+                flash('Meta did not return a message ID. Appointment was not updated.')
+                return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
 
         now = datetime.utcnow()
 
@@ -5140,8 +5210,8 @@ def whatsapp_appointment_action(conversation_id, appointment_id):
             sender_user_id=session.get('user_id'),
             message_type='TEXT',
             body=message_text,
-            source='CRM',
-            delivery_status='SENT',
+            source='CRM_TEST' if mock_send else 'CRM',
+            delivery_status='SIMULATED' if mock_send else 'SENT',
             sent_at=now
         ))
 
@@ -5156,10 +5226,35 @@ def whatsapp_appointment_action(conversation_id, appointment_id):
             appointment.proposed_slot = target_slot
 
         appointment.employee_id = session.get('user_id')
+
+        pending_review = WhatsAppConversationEvent.query.filter(
+            WhatsAppConversationEvent.conversation_id == conversation_id,
+            WhatsAppConversationEvent.event_type == 'APPOINTMENT_REPLY_REVIEW_REQUIRED',
+            WhatsAppConversationEvent.details.like(
+                f'appointment_id={appointment.appointment_id};%'
+            )
+        ).first()
+
+        if pending_review:
+            db.session.add(WhatsAppConversationEvent(
+                conversation_id=conversation_id,
+                event_type='APPOINTMENT_REPLY_REVIEW_RESOLVED',
+                performed_by=session.get('user_id'),
+                old_value='REVIEW_REQUIRED',
+                new_value='RESOLVED',
+                details=(
+                    f'appointment_id={appointment.appointment_id}; '
+                    f'Employee handled appointment using action {action}.'
+                )
+            ))
+
         conversation.last_message_at = now
         db.session.commit()
 
-        flash('Appointment update sent and recorded.')
+        if mock_send:
+            flash('Appointment saved locally in test mode. No WhatsApp message was sent.')
+        else:
+            flash('Appointment update sent and recorded.')
 
     except requests.RequestException:
         db.session.rollback()
@@ -5173,6 +5268,144 @@ def whatsapp_appointment_action(conversation_id, appointment_id):
 
     return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
 
+@app.route('/whatsapp/<int:conversation_id>/feedback/request', methods=['POST'])
+def whatsapp_request_feedback(conversation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('whatsapp_inbox'))
+    if not whatsapp_outbound_enabled():
+        flash('WhatsApp sending is temporarily disabled.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+    conversation = WhatsAppConversation.query.get_or_404(conversation_id)
+
+    pending_feedback = WhatsAppFeedback.query.filter(
+        WhatsAppFeedback.conversation_id == conversation_id,
+        WhatsAppFeedback.status.in_(['PENDING', 'AWAITING_COMMENT'])
+    ).first()
+
+    if pending_feedback:
+        flash('A feedback request is already awaiting customer response.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    message_text = (
+        "MeVaChi – Service Feedback\n\n"
+        "Dear Customer,\n\n"
+        "We hope you are satisfied with the service provided by our team.\n"
+        "Please rate your service experience:\n\n"
+        "1 – Satisfied 😊\n"
+        "2 – Not Satisfied ☹️\n\n"
+        "Please reply with 1 or 2.\n"
+        "Thank you for choosing MeVaChi!"
+    )
+
+    mock_send = (
+        os.getenv('APP_ENV', '').lower() == 'development'
+        and os.getenv('WHATSAPP_MOCK_SEND', '').upper() == 'YES'
+    )
+
+    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+    recipient = ''.join(
+        ch for ch in (conversation.phone_e164 or '') if ch.isdigit()
+    )
+
+    if not recipient:
+        flash('Customer phone number is invalid.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    if not mock_send and not all([access_token, phone_number_id, api_version]):
+        flash('WhatsApp API credentials are missing. No feedback request was sent.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    try:
+        wa_message_id = None
+
+        if not mock_send:
+            response = requests.post(
+                f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                headers={
+                    'Authorization': f'Bearer {access_token}',
+                    'Content-Type': 'application/json'
+                },
+                json={
+                    'messaging_product': 'whatsapp',
+                    'recipient_type': 'individual',
+                    'to': recipient,
+                    'type': 'text',
+                    'text': {
+                        'preview_url': False,
+                        'body': message_text
+                    }
+                },
+                timeout=20
+            )
+
+            response_data = response.json()
+
+            if not response.ok:
+                app.logger.error('Feedback request send failed: %s', response_data)
+                flash('WhatsApp could not send the feedback request.')
+                return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+            wa_message_id = response_data.get('messages', [{}])[0].get('id')
+
+            if not wa_message_id:
+                flash('Meta did not return a message ID.')
+                return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        now = datetime.utcnow()
+
+        feedback = WhatsAppFeedback(
+            conversation_id=conversation_id,
+            client_id=conversation.client_id,
+            employee_id=session.get('user_id'),
+            status='PENDING',
+            requested_at=now
+        )
+
+        db.session.add(feedback)
+
+        db.session.add(WhatsAppMessage(
+            conversation_id=conversation_id,
+            wa_message_id=wa_message_id,
+            direction='OUTGOING',
+            sender_type='HUMAN',
+            sender_user_id=session.get('user_id'),
+            message_type='TEXT',
+            body=message_text,
+            source='CRM_TEST' if mock_send else 'CRM',
+            delivery_status='SIMULATED' if mock_send else 'SENT',
+            sent_at=now
+        ))
+
+        conversation.last_message_at = now
+        db.session.commit()
+
+        if mock_send:
+            flash('Feedback request saved in local test mode. No WhatsApp message was sent.')
+        else:
+            flash('Feedback request sent successfully.')
+
+    except requests.RequestException:
+        db.session.rollback()
+        app.logger.exception('Feedback request connection error.')
+        flash('Could not connect to WhatsApp. Feedback request was not saved.')
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('Unexpected feedback request error.')
+        flash('Unexpected error. Feedback request was not saved.')
+
+    return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
 
 @app.route('/webhook/whatsapp', methods=['GET'])
 def whatsapp_webhook_verify():
@@ -5226,6 +5459,7 @@ def whatsapp_webhook_receive():
             return jsonify({'error': 'Invalid JSON'}), 400
 
         ai_reply_jobs = []
+        feedback_reply_jobs = []
 
         for entry in payload.get('entry', []):
             for change in entry.get('changes', []):
@@ -5483,10 +5717,97 @@ def whatsapp_webhook_receive():
                     db.session.add(message)
                     db.session.flush()
                     conversation.last_message_at = datetime.utcnow()
-
-                    appointment_reply_handled = False
+                    feedback_reply_handled = False
 
                     if message_type == 'TEXT' and body:
+                        active_feedback = WhatsAppFeedback.query.filter(
+                            WhatsAppFeedback.conversation_id == conversation.conversation_id,
+                            WhatsAppFeedback.status.in_([
+                                'PENDING',
+                                'AWAITING_COMMENT'
+                            ])
+                        ).order_by(
+                            WhatsAppFeedback.requested_at.desc()
+                        ).first()
+
+                        if active_feedback:
+                            feedback_reply_handled = True
+                            customer_reply = body.strip()
+
+                            feedback_response = None
+                            now = datetime.utcnow()
+
+                            if active_feedback.status == 'PENDING':
+
+                                if customer_reply == '1':
+                                    active_feedback.rating = 1
+                                    active_feedback.status = 'COMPLETED'
+                                    active_feedback.responded_at = now
+
+                                    feedback_response = (
+                                        "Thank you for choosing MeVaChi! "
+                                        "We're glad you had a positive experience. "
+                                        "Your feedback means a lot to us, "
+                                        "and we look forward to serving you again."
+                                    )
+
+                                elif customer_reply == '2':
+                                    active_feedback.rating = 2
+                                    active_feedback.status = 'AWAITING_COMMENT'
+                                    active_feedback.responded_at = now
+
+                                    feedback_response = (
+                                        "We're sorry to hear that your experience "
+                                        "wasn't satisfactory. We'd appreciate it if "
+                                        "you could share what went wrong. Your feedback "
+                                        "will help us improve.\n\n"
+                                        "You can also reply SKIP if you don't wish "
+                                        "to share a comment."
+                                    )
+
+                                else:
+                                    feedback_response = (
+                                        "Please reply with:\n"
+                                        "1 - Satisfied 😊\n"
+                                        "2 - Not Satisfied ☹️"
+                                    )
+
+                            elif active_feedback.status == 'AWAITING_COMMENT':
+
+                                if customer_reply.upper() == 'SKIP':
+                                    active_feedback.status = 'COMPLETED'
+
+                                    feedback_response = (
+                                        "Thank you for your feedback. "
+                                        "We appreciate you taking the time "
+                                        "to share your experience with MeVaChi."
+                                    )
+
+                                else:
+                                    active_feedback.comment = customer_reply
+                                    active_feedback.comment_received_at = now
+                                    active_feedback.status = 'COMPLETED'
+
+                                    feedback_response = (
+                                        "Thank you for sharing your feedback. "
+                                        "We have received your comments, and "
+                                        "our team will review them. "
+                                        "We appreciate your help in improving "
+                                        "our services."
+                                    )
+
+                            if feedback_response:
+                                feedback_reply_jobs.append((
+                                    conversation.conversation_id,
+                                    feedback_response
+                                ))
+                    appointment_reply_handled = False
+
+                    if (
+                        not feedback_reply_handled
+                        and message_type == 'TEXT'
+                        and body
+                    ):
                         latest_appointment = WhatsAppAppointment.query.filter_by(
                             conversation_id=conversation.conversation_id,
                             status='ALTERNATIVE_PROPOSED'
@@ -5495,12 +5816,23 @@ def whatsapp_webhook_receive():
                         ).first()
 
                         if latest_appointment:
-                            normalized_reply = body.strip().upper().strip(' .,!')
+                            appointment_reply_handled = True
 
-                            if normalized_reply in ('YES', 'Y', 'YEP', 'CONFIRM', 'CONFIRMED'):
+                            try:
+                                classification = classify_appointment_reply(
+                                    body,
+                                    latest_appointment.proposed_date.isoformat(),
+                                    latest_appointment.proposed_slot
+                                )
+                            except Exception:
+                                app.logger.exception(
+                                    'Appointment reply classification failed.'
+                                )
+                                classification = 'UNCLEAR'
+
+                            if classification == 'CONFIRM':
                                 latest_appointment.status = 'CONFIRMED'
                                 latest_appointment.customer_confirmed_at = datetime.utcnow()
-                                appointment_reply_handled = True
 
                                 db.session.add(WhatsAppConversationEvent(
                                     conversation_id=conversation.conversation_id,
@@ -5508,12 +5840,11 @@ def whatsapp_webhook_receive():
                                     performed_by=None,
                                     old_value='ALTERNATIVE_PROPOSED',
                                     new_value='CONFIRMED',
-                                    details='Customer confirmed the proposed alternative slot.'
+                                    details='Customer clearly accepted the proposed alternative slot.'
                                 ))
 
-                            elif normalized_reply in ('NO', 'N', 'NOPE', 'NOT AVAILABLE'):
+                            elif classification == 'DECLINE':
                                 latest_appointment.status = 'ALTERNATIVE_REQUIRED'
-                                appointment_reply_handled = True
 
                                 db.session.add(WhatsAppConversationEvent(
                                     conversation_id=conversation.conversation_id,
@@ -5521,11 +5852,24 @@ def whatsapp_webhook_receive():
                                     performed_by=None,
                                     old_value='ALTERNATIVE_PROPOSED',
                                     new_value='ALTERNATIVE_REQUIRED',
-                                    details='Customer declined the proposed alternative slot.'
+                                    details='Customer declined the proposed slot or requested another alternative.'
+                                ))
+
+                            else:
+                                conversation.handling_mode = 'HUMAN'
+
+                                db.session.add(WhatsAppConversationEvent(
+                                    conversation_id=conversation.conversation_id,
+                                    event_type='APPOINTMENT_REPLY_REVIEW_REQUIRED',
+                                    performed_by=None,
+                                    old_value='ALTERNATIVE_PROPOSED',
+                                    new_value='ALTERNATIVE_PROPOSED',
+                                    details=f'appointment_id={latest_appointment.appointment_id}; Customer reply was unclear or could not be classified. Employee review required.'
                                 ))
 
                     if (
-                        not appointment_reply_handled
+                        not feedback_reply_handled
+                        and not appointment_reply_handled
                         and conversation.handling_mode == 'AI'
                         and message_type == 'TEXT'
                         and body
@@ -5538,6 +5882,94 @@ def whatsapp_webhook_receive():
 
         db.session.commit()
 
+        # Send feedback responses after incoming messages
+        # and feedback updates have been committed.
+        for conversation_id, feedback_response in feedback_reply_jobs:
+            if not whatsapp_outbound_enabled():
+                break
+            try:
+                access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                if not all([
+                    access_token,
+                    phone_number_id,
+                    api_version
+                ]):
+                    app.logger.error(
+                        'Feedback reply skipped: WhatsApp credentials missing.'
+                    )
+                    continue
+
+                feedback_conversation = db.session.get(
+                    WhatsAppConversation,
+                    conversation_id
+                )
+
+                if not feedback_conversation:
+                    continue
+
+                recipient = ''.join(
+                    ch for ch in (feedback_conversation.phone_e164 or '')
+                    if ch.isdigit()
+                )
+
+                if not recipient:
+                    continue
+
+                response = requests.post(
+                    f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                    headers={
+                        'Authorization': f'Bearer {access_token}',
+                        'Content-Type': 'application/json'
+                    },
+                    json={
+                        'messaging_product': 'whatsapp',
+                        'recipient_type': 'individual',
+                        'to': recipient,
+                        'type': 'text',
+                        'text': {
+                            'preview_url': False,
+                            'body': feedback_response
+                        }
+                    },
+                    timeout=20
+                )
+
+                response.raise_for_status()
+                response_data = response.json()
+
+                outgoing_wa_id = (
+                    response_data.get('messages', [{}])[0].get('id')
+                )
+
+                if not outgoing_wa_id:
+                    raise RuntimeError(
+                        'Meta did not return a feedback reply message ID.'
+                    )
+
+                db.session.add(WhatsAppMessage(
+                    conversation_id=conversation_id,
+                    wa_message_id=outgoing_wa_id,
+                    direction='OUTGOING',
+                    sender_type='AI',
+                    message_type='TEXT',
+                    body=feedback_response,
+                    source='WHATSAPP_FEEDBACK',
+                    delivery_status='SENT',
+                    sent_at=datetime.utcnow()
+                ))
+
+                feedback_conversation.last_message_at = datetime.utcnow()
+                db.session.commit()
+
+            except Exception:
+                db.session.rollback()
+                app.logger.exception(
+                    'WhatsApp feedback reply failed for conversation %s',
+                    conversation_id
+                )
         # Generate and send AI replies only after the incoming message
         # has been safely committed.
         for conversation_id, incoming_message_id, customer_text in ai_reply_jobs:
@@ -5627,6 +6059,9 @@ def whatsapp_webhook_receive():
                         'No active routing employee found for %s',
                         intent
                     )
+
+                if not whatsapp_outbound_enabled():
+                    continue
 
                 access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
                 phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
@@ -23304,6 +23739,63 @@ class WhatsAppServiceReminder(db.Model):
         nullable=True
     )
 
+class WhatsAppFeedback(db.Model):
+
+    __tablename__ = "whatsapp_feedback"
+
+    feedback_id = db.Column(db.Integer, primary_key=True)
+
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey("whatsapp_conversations.conversation_id"),
+        nullable=False,
+        index=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=True
+    )
+
+    employee_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True
+    )
+
+    status = db.Column(
+        db.String(30),
+        nullable=False,
+        default="PENDING",
+        index=True
+    )
+
+    rating = db.Column(db.Integer, nullable=True)
+    comment = db.Column(db.Text, nullable=True)
+
+    requested_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    responded_at = db.Column(db.DateTime, nullable=True)
+    comment_received_at = db.Column(db.DateTime, nullable=True)
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
 @app.route("/admin/service-reminders")
 def admin_service_reminders():
     if "user_id" not in session:
@@ -23462,7 +23954,9 @@ def process_service_due_reminders(clients=None):
         if reminder and reminder.status == "REVIEW_REQUIRED":
             summary["skipped"] += 1
             continue
-
+        if not whatsapp_outbound_enabled():
+            summary["skipped"] += 1
+            continue
         if not reminder:
             reminder = WhatsAppServiceReminder(
                 client_id=client.client_id,

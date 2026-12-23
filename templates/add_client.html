@@ -886,7 +886,7 @@
 
                 <td>{{ client.product }}</td>
 
-                <td>{{ client.mobile_no }}</td>
+                <td>{% set phone_link = client.mobile_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ client.mobile_no }}</a>{% else %}{{ client.mobile_no }}{% endif %}</td>
 
                 <td>{{ client.cmc_due }}</td>
 

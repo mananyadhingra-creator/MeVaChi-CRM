@@ -117,3 +117,68 @@ def classify_customer_intent(customer_message):
     }
 
     return category if category in allowed else "OTHER"
+
+def classify_appointment_reply(customer_message, proposed_date, proposed_slot):
+    """Classify a customer's contextual reply to an offered appointment slot."""
+    api_key = os.getenv("OPENAI_API_KEY")
+
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured.")
+
+    if not customer_message or not customer_message.strip():
+        raise ValueError("Customer message is empty.")
+
+    if not proposed_date or not proposed_slot:
+        raise ValueError("Proposed appointment date and slot are required.")
+
+    response = requests.post(
+        "https://api.openai.com/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        },
+        json={
+            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You classify a customer's reply to a specific "
+                        "appointment alternative offered by MeVaChi. "
+                        "Understand the complete meaning, not just keywords. "
+                        "Support English, Hindi and Hinglish, including "
+                        "natural full sentences and conversational phrasing. "
+                        f"The offered date is {proposed_date} and the offered "
+                        f"slot is {proposed_slot}. "
+                        "Return exactly one label: CONFIRM, DECLINE or UNCLEAR. "
+                        "CONFIRM only when the customer clearly accepts this "
+                        "specific offered date and slot. Examples include "
+                        "'haan ji, ye date theek hai', 'that works for us', "
+                        "'ji hum available hain'. "
+                        "DECLINE when the customer clearly says the offered "
+                        "date or slot is not possible, rejects it, or asks "
+                        "for another date/time. "
+                        "UNCLEAR for acknowledgements, thanks, questions, "
+                        "conditional statements, unrelated messages, or "
+                        "anything that does not clearly accept or reject "
+                        "the offered slot. Never infer acceptance from politeness. "
+                        "When uncertain, always return UNCLEAR. "
+                        "Return only the label."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": customer_message.strip()[:4000]
+                }
+            ],
+            "temperature": 0,
+            "max_tokens": 10
+        },
+        timeout=20
+    )
+
+    response.raise_for_status()
+    result = response.json()["choices"][0]["message"]["content"].strip().upper()
+
+    allowed = {"CONFIRM", "DECLINE", "UNCLEAR"}
+    return result if result in allowed else "UNCLEAR"

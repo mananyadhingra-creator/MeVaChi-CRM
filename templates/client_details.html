@@ -176,10 +176,11 @@
 
                 </label>
 
-                <input type="text"
-                       class="form-control"
-                       value="{{ client.mobile_no }}"
-                       readonly>
+                <a class="form-control text-decoration-none"
+                   href="tel:{{ client.mobile_no|phone_e164 }}"
+                   {% if not client.mobile_no|phone_e164 %}aria-disabled="true" onclick="return false;"{% endif %}>
+                    {{ client.mobile_no }}
+                </a>
 
             </div>
 
