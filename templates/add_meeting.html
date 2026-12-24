@@ -923,7 +923,51 @@
 
                         <a href="/request-delete-meeting/{{ meeting.meeting_id }}"
                            class="btn btn-outline-danger btn-sm mevachi-icon-btn" title="Delete" aria-label="Delete" onclick="return confirm('Delete this meeting?')"><i class="bi bi-trash"></i></a>
+                        <form method="POST"
+                              action="{{ url_for('archive_record_action', source_module='MEETING', record_id=meeting.meeting_id) }}"
+                              class="d-inline"
+                              onsubmit="return confirm('Move this meeting to Never Picks?');">
 
+                            <input type="hidden"
+                                   name="csrf_token"
+                                   value="{{ csrf_token() }}">
+
+                            <input type="hidden"
+                                   name="archive_type"
+                                   value="NEVER_PICKS">
+
+                            <button type="submit"
+                                    class="btn btn-outline-secondary btn-sm mevachi-icon-btn"
+                                    title="Never Picks">
+                                <i class="bi bi-archive"></i>
+                            </button>
+
+                        </form>
+
+                        <form method="POST"
+                              action="{{ url_for('archive_record_action', source_module='MEETING', record_id=meeting.meeting_id) }}"
+                              class="d-inline"
+                              onsubmit="return requestDiscardReason(this, 'meeting');">
+
+                            <input type="hidden"
+                                   name="csrf_token"
+                                   value="{{ csrf_token() }}">
+
+                            <input type="hidden"
+                                   name="archive_type"
+                                   value="DISCARDED">
+
+                            <input type="hidden"
+                                   name="discard_reason"
+                                   value="">
+
+                            <button type="submit"
+                                    class="btn btn-outline-danger btn-sm mevachi-icon-btn"
+                                    title="Discarded">
+                                <i class="bi bi-slash-circle text-danger me-1"></i>
+                            </button>
+
+                        </form>
                     </td>
 
                 </tr>
@@ -1048,6 +1092,32 @@ document.getElementById(
 
 );
 
+</script>
+
+<script>
+    function requestDiscardReason(form, recordType) {
+
+        const reason = window.prompt(
+            'Please enter the reason for discarding this ' + recordType + ':'
+        );
+
+        if (reason === null) {
+            return false;
+        }
+
+        if (!reason.trim()) {
+            alert('Discard reason is mandatory.');
+            return false;
+        }
+
+        form.querySelector(
+            'input[name="discard_reason"]'
+        ).value = reason.trim();
+
+        return confirm(
+            'Move this ' + recordType + ' to Discarded?'
+        );
+    }
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>

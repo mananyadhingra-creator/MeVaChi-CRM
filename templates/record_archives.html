@@ -1,0 +1,347 @@
+
+<!DOCTYPE html>
+<html>
+
+<head>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>
+        {% if archive_type == 'NEVER_PICKS' %}
+            Never Picks
+        {% elif archive_type == 'INSTALLED' %}
+            Installed
+        {% else %}
+            Discarded
+        {% endif %}
+        | MeVaChi CRM
+    </title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/mevachi-crm.css') }}">
+
+</head>
+
+<body class="mevachi-app">
+
+    <div class="container-fluid px-4 mt-4">
+
+        <div class="d-flex justify-content-between align-items-center mb-4">
+
+            <div>
+
+                {% if archive_type == 'NEVER_PICKS' %}
+
+                    <h2>
+                        <i class="bi bi-arrow-return-left text-warning"></i>
+                        Never Picks
+                    </h2>
+
+                    <p class="text-muted mb-0">
+                        Records moved from Leads, Meetings and Proposals.
+                    </p>
+
+                {% elif archive_type == 'INSTALLED' %}
+
+                    <h2>
+                        <i class="bi bi-check-circle-fill text-success"></i>
+                        Installed
+                    </h2>
+
+                    <p class="text-muted mb-0">
+                        Leads whose projects have been installed.
+                    </p>
+
+                {% else %}
+
+                    <h2>
+                        <i class="bi bi-archive text-danger"></i>
+                        Discarded
+                    </h2>
+
+                    <p class="text-muted mb-0">
+                        Permanently archived records.
+                    </p>
+
+                {% endif %}
+
+            </div>
+
+            <div class="d-flex gap-2">
+
+                <a href="javascript:history.back()"
+                   class="btn btn-outline-secondary">
+
+                    Back
+
+                </a>
+
+                <a href="/dashboard"
+                   class="btn btn-dark">
+
+                    Back to Dashboard
+
+                </a>
+
+            </div>
+
+        </div>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+
+                {% for message in messages %}
+
+                    <div class="alert alert-info alert-dismissible fade show">
+
+                        {{ message }}
+
+                        <button type="button"
+                                class="btn-close"
+                                data-bs-dismiss="alert">
+                        </button>
+
+                    </div>
+
+                {% endfor %}
+
+            {% endif %}
+        {% endwith %}
+
+        {% for module, items in records.items() %}
+
+            <div class="card shadow-sm mb-4">
+
+                <div class="card-header bg-light py-3">
+
+                    <h5 class="mb-0">
+
+                        {% if module == 'LEAD' %}
+
+                            <i class="bi bi-person-lines-fill me-2"></i>
+                            Leads
+
+                        {% elif module == 'MEETING' %}
+
+                            <i class="bi bi-calendar-event me-2"></i>
+                            Meetings
+
+                        {% elif module == 'PROPOSAL' %}
+
+                            <i class="bi bi-file-earmark-text me-2"></i>
+                            Proposals
+
+                        {% endif %}
+
+                        <span class="badge bg-secondary ms-2">
+                            {{ items|length }}
+                        </span>
+
+                    </h5>
+
+                </div>
+
+                <div class="card-body">
+
+                    {% if items %}
+
+                        <div class="table-responsive">
+
+                            <table class="table table-hover align-middle">
+
+                                <thead>
+
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Name</th>
+                                        <th>Record Owner</th>
+                                        {% if archive_type == 'DISCARDED' %}
+                                            <th>Discard Reason</th>
+                                        {% endif %}
+                                        <th>Archived At</th>
+                                        <th>Actions</th>
+                                    </tr>
+
+                                </thead>
+
+                                <tbody>
+
+                                    {% for item in items %}
+
+                                        <tr>
+
+                                            <td>
+
+                                                {% if module == 'LEAD' %}
+                                                    {{ item.record.lead_id }}
+
+                                                {% elif module == 'MEETING' %}
+                                                    {{ item.record.meeting_id }}
+
+                                                {% elif module == 'PROPOSAL' %}
+                                                    {{ item.record.proposal_id }}
+
+                                                {% endif %}
+
+                                            </td>
+
+                                            <td>
+                                                {{ item.record.name or '—' }}
+                                            </td>
+
+                                            <td>
+                                                {{ item.record.record_owner or '—' }}
+                                            </td>
+
+                                            {% if archive_type == 'DISCARDED' %}
+                                                <td>
+                                                    {{ item.archive.discard_reason or '—' }}
+                                                </td>
+                                            {% endif %}
+
+                                            <td>
+                                                {{ item.archive.archived_at.strftime('%d-%m-%Y %I:%M %p') if item.archive.archived_at else '—' }}
+                                            </td>
+
+                                            <td>
+
+                                                {% if archive_type == 'INSTALLED' %}
+
+                                                    {% if module == 'LEAD' %}
+
+                                                        <a href="/lead/{{ item.record.lead_id }}"
+                                                           class="btn btn-sm btn-outline-primary"
+                                                           title="View Lead">
+
+                                                            <i class="bi bi-eye"></i>
+                                                            View
+
+                                                        </a>
+
+                                                    {% endif %}
+
+                                                {% elif archive_type == 'NEVER_PICKS' %}
+
+                                                    <form method="POST"
+                                                          action="{{ url_for('restore_never_pick', source_module=module, record_id=item.archive.source_record_id) }}"
+                                                          class="d-inline"
+                                                          onsubmit="return confirm('Move this record back to its original module?');">
+
+                                                        <input type="hidden"
+                                                               name="csrf_token"
+                                                               value="{{ csrf_token() }}">
+
+                                                        <button type="submit"
+                                                                class="btn btn-sm btn-success">
+
+                                                            <i class="bi bi-arrow-counterclockwise"></i>
+                                                            Move Back
+
+                                                        </button>
+
+                                                    </form>
+
+                                                    <form method="POST"
+                                                          action="{{ url_for('archive_record_action', source_module=module, record_id=item.archive.source_record_id) }}"
+                                                          class="d-inline"
+                                                          onsubmit="return requestDiscardReason(this, module.toLowerCase());">
+
+                                                        <input type="hidden"
+                                                               name="csrf_token"
+                                                               value="{{ csrf_token() }}">
+
+                                                        <input type="hidden"
+                                                               name="archive_type"
+                                                               value="DISCARDED">
+
+                                                        <input type="hidden"
+                                                               name="discard_reason"
+                                                               value="">
+
+                                                        <button type="submit"
+                                                                class="btn btn-sm btn-danger">
+
+                                                            <i class="bi bi-slash-circle text-danger"></i>
+                                                            Move to Discarded
+
+                                                        </button>
+
+                                                    </form>
+
+                                                {% else %}
+
+                                                    <span class="text-muted">
+                                                        <i class="bi bi-lock-fill"></i>
+                                                        Permanently Archived
+                                                    </span>
+
+                                                {% endif %}
+
+                                            </td>
+
+                                        </tr>
+
+                                    {% endfor %}
+
+                                </tbody>
+
+                            </table>
+
+                        </div>
+
+                    {% else %}
+
+                        <p class="text-muted mb-0">
+                            No records in this section.
+                        </p>
+
+                    {% endif %}
+
+                </div>
+
+            </div>
+
+        {% endfor %}
+
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js">
+    </script>
+
+    <script>
+        function requestDiscardReason(form, recordType) {
+
+            const reason = window.prompt(
+                'Please enter the reason for discarding this ' + recordType + ':'
+            );
+
+            if (reason === null) {
+                return false;
+            }
+
+            if (!reason.trim()) {
+                alert('Discard reason is mandatory.');
+                return false;
+            }
+
+            form.querySelector(
+                'input[name="discard_reason"]'
+            ).value = reason.trim();
+
+            return confirm(
+                'Move this ' + recordType + ' to Discarded?'
+            );
+        }
+    </script>
+
+</body>
+</html>

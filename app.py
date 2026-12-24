@@ -155,7 +155,80 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
 
+def archive_record(
+    source_module,
+    source_record_id,
+    archive_type,
+    discard_reason=None
+):
 
+    source_module = source_module.upper()
+    archive_type = archive_type.upper()
+
+    allowed_modules = {
+        'LEAD',
+        'MEETING',
+        'PROPOSAL'
+    }
+
+    allowed_archive_types = {
+        'NEVER_PICKS',
+        'DISCARDED',
+        'INSTALLED'
+    }
+
+    if source_module not in allowed_modules:
+        raise ValueError("Invalid archive module.")
+
+    if archive_type not in allowed_archive_types:
+        raise ValueError("Invalid archive type.")
+
+    discard_reason = (
+        discard_reason.strip()
+        if discard_reason
+        else None
+    )
+
+    if archive_type == 'DISCARDED' and not discard_reason:
+        raise ValueError("Discard reason is required.")
+
+    if archive_type in (
+        'NEVER_PICKS',
+        'INSTALLED'
+    ):
+        discard_reason = None
+
+    archive = RecordArchive.query.filter_by(
+        source_module=source_module,
+        source_record_id=source_record_id
+    ).first()
+
+    if archive:
+
+        archive.archive_type = archive_type
+        archive.archived_by = session.get('username')
+        archive.discard_reason = discard_reason
+
+    else:
+
+        archive = RecordArchive(
+            source_module=source_module,
+            source_record_id=source_record_id,
+            archive_type=archive_type,
+            archived_by=session.get('username'),
+            discard_reason=discard_reason
+        )
+
+        db.session.add(archive)
+
+    return archive
+
+def is_record_archived(source_module, source_record_id):
+
+    return RecordArchive.query.filter_by(
+        source_module=source_module.upper(),
+        source_record_id=source_record_id
+    ).first() is not None
 
 MONTH_NAMES = [
     'Jan','Feb','Mar','Apr',
@@ -322,6 +395,46 @@ def get_dashboard_notifications(
             SalesPipeline.record_owner == username
         )
 
+    lead_base = lead_base.filter(
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
+    )
+
+    # ========================================
+    # EXCLUDE ARCHIVED RECORDS FROM NOTIFICATIONS
+    # ========================================
+
+    archived_leads = db.session.query(
+        RecordArchive.source_record_id
+    ).filter(
+        RecordArchive.source_module == 'LEAD'
+    )
+
+    archived_meetings = db.session.query(
+        RecordArchive.source_record_id
+    ).filter(
+        RecordArchive.source_module == 'MEETING'
+    )
+
+    archived_proposals = db.session.query(
+        RecordArchive.source_record_id
+    ).filter(
+        RecordArchive.source_module == 'PROPOSAL'
+    )
+
+    lead_base = lead_base.filter(
+        ~Lead.lead_id.in_(archived_leads)
+    )
+
+    meeting_base = meeting_base.filter(
+        ~Meeting.meeting_id.in_(archived_meetings)
+    )
+
+    proposal_base = proposal_base.filter(
+        ~Proposal.proposal_id.in_(archived_proposals)
+    )
     # ========================================
     # PERSONAL REMINDERS
     # ========================================
@@ -712,7 +825,20 @@ def get_dashboard_notifications(
 
     return notifications
 
+
 def get_role_queries(username, role):
+
+    def active_query(model, id_column, module_name):
+
+        return model.query.filter(
+            ~id_column.in_(
+                db.session.query(
+                    RecordArchive.source_record_id
+                ).filter_by(
+                    source_module=module_name
+                )
+            )
+        )
 
     if role == "SALES":
 
@@ -750,21 +876,33 @@ def get_role_queries(username, role):
 
         return (
 
-            Lead.query.filter(
+            active_query(
+                Lead,
+                Lead.lead_id,
+                'LEAD'
+            ).filter(
                 or_(
                     Lead.record_owner == username,
                     Lead.lead_id.in_(shared_leads)
                 )
             ),
 
-            Meeting.query.filter(
+            active_query(
+                Meeting,
+                Meeting.meeting_id,
+                'MEETING'
+            ).filter(
                 or_(
                     Meeting.record_owner == username,
                     Meeting.meeting_id.in_(shared_meetings)
                 )
             ),
 
-            Proposal.query.filter(
+            active_query(
+                Proposal,
+                Proposal.proposal_id,
+                'PROPOSAL'
+            ).filter(
                 or_(
                     Proposal.record_owner == username,
                     Proposal.proposal_id.in_(shared_proposals)
@@ -791,11 +929,11 @@ def get_role_queries(username, role):
     elif role == "COMMERCIALS":
 
         usernames = [
-
-            u for (u,) in db.session.query(User.username)
-            .filter(User.role == "COMMERCIALS")
-            .all()
-
+            u for (u,) in db.session.query(
+                User.username
+            ).filter(
+                User.role == "COMMERCIALS"
+            ).all()
         ]
 
         shared_leads = [
@@ -832,21 +970,33 @@ def get_role_queries(username, role):
 
         return (
 
-            Lead.query.filter(
+            active_query(
+                Lead,
+                Lead.lead_id,
+                'LEAD'
+            ).filter(
                 or_(
                     Lead.record_owner.in_(usernames),
                     Lead.lead_id.in_(shared_leads)
                 )
             ),
 
-            Meeting.query.filter(
+            active_query(
+                Meeting,
+                Meeting.meeting_id,
+                'MEETING'
+            ).filter(
                 or_(
                     Meeting.record_owner.in_(usernames),
                     Meeting.meeting_id.in_(shared_meetings)
                 )
             ),
 
-            Proposal.query.filter(
+            active_query(
+                Proposal,
+                Proposal.proposal_id,
+                'PROPOSAL'
+            ).filter(
                 or_(
                     Proposal.record_owner.in_(usernames),
                     Proposal.proposal_id.in_(shared_proposals)
@@ -874,11 +1024,23 @@ def get_role_queries(username, role):
 
         return (
 
-            Lead.query,
+            active_query(
+                Lead,
+                Lead.lead_id,
+                'LEAD'
+            ),
 
-            Meeting.query,
+            active_query(
+                Meeting,
+                Meeting.meeting_id,
+                'MEETING'
+            ),
 
-            Proposal.query,
+            active_query(
+                Proposal,
+                Proposal.proposal_id,
+                'PROPOSAL'
+            ),
 
             SalesPipeline.query,
 
@@ -887,7 +1049,6 @@ def get_role_queries(username, role):
             Invoice.query
 
         )
-
 
 def categorize_followups(query, column, today):
 
@@ -1167,15 +1328,7 @@ def can_edit_search_result(record):
 
     if role == 'COMMERCIALS':
 
-        if isinstance(
-            record,
-            (
-                Client,
-                CustomerCareCard
-            )
-        ):
-
-            return True
+        return True
 
     return (
 
@@ -1835,6 +1988,59 @@ class Lead(db.Model):
     lead_incharge = db.Column(db.String(100), nullable=True)
 
     recent = db.Column(db.Text)
+
+    status = db.Column(
+       db.String(50),
+       nullable=True
+    )
+
+class RecordArchive(db.Model):
+
+    __tablename__ = 'record_archives'
+
+    archive_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    source_module = db.Column(
+        db.String(30),
+        nullable=False
+    )
+
+    source_record_id = db.Column(
+        db.Integer,
+        nullable=False
+    )
+
+    archive_type = db.Column(
+        db.String(30),
+        nullable=False
+    )
+
+    archived_by = db.Column(
+        db.String(100),
+        nullable=True
+    )
+
+    discard_reason = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    archived_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        server_default=db.func.current_timestamp()
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            'source_module',
+            'source_record_id',
+            name='uq_record_archive_source'
+        ),
+    )
 
 class Meeting(db.Model):
 
@@ -4164,19 +4370,51 @@ def dashboard():
                 return counts
 
             model_fields = (
-                (Lead, Lead.next_to_call),
-                (Meeting, Meeting.date_to_call_next),
-                (Proposal, Proposal.next_to_call),
-                (SalesPipeline, SalesPipeline.followup_date)
+                (
+                    Lead,
+                    Lead.lead_id,
+                    Lead.next_to_call,
+                    'LEAD'
+                ),
+                (
+                    Meeting,
+                    Meeting.meeting_id,
+                    Meeting.date_to_call_next,
+                    'MEETING'
+                ),
+                (
+                    Proposal,
+                    Proposal.proposal_id,
+                    Proposal.next_to_call,
+                    'PROPOSAL'
+                ),
+                (
+                    SalesPipeline,
+                    SalesPipeline.sales_id,
+                    SalesPipeline.followup_date,
+                    None
+                )
             )
 
-            for model, date_column in model_fields:
+            for model, id_column, date_column, module_name in model_fields:
 
                 owner_query = model.query.filter(
                     model.record_owner.in_(owner_usernames),
                     date_column.isnot(None),
                     date_column <= today + timedelta(days=7)
                 )
+
+                if module_name:
+
+                    owner_query = owner_query.filter(
+                        ~id_column.in_(
+                            db.session.query(
+                                RecordArchive.source_record_id
+                            ).filter_by(
+                                source_module=module_name
+                            )
+                        )
+                    )
 
                 counts['overdue'] += owner_query.filter(
                     date_column < today
@@ -7019,6 +7257,397 @@ def reset_password(user_id):
         )
     )
 
+def can_access_archived_record(source_module, record):
+
+    if can_access_record(record.record_owner):
+        return True
+
+    if source_module in ('LEAD', 'MEETING'):
+
+        shared = RecordSharing.query.filter_by(
+            module_name=source_module,
+            record_id=(
+                record.lead_id
+                if source_module == 'LEAD'
+                else record.meeting_id
+            ),
+            cohost_username=session.get('username')
+        ).first()
+
+        return shared is not None
+
+    return False
+
+
+def get_archive_records(archive_type):
+
+    archive_rows = RecordArchive.query.filter_by(
+        archive_type=archive_type
+    ).order_by(
+        RecordArchive.archived_at.desc()
+    ).all()
+
+    if archive_type == 'INSTALLED':
+
+        records = {
+            'LEAD': []
+        }
+
+    else:
+
+        records = {
+            'LEAD': [],
+            'MEETING': [],
+            'PROPOSAL': []
+        }
+
+    for archive in archive_rows:
+
+        if (
+            archive_type == 'INSTALLED'
+            and archive.source_module != 'LEAD'
+        ):
+            continue
+
+        if archive.source_module == 'LEAD':
+
+            record = Lead.query.get(
+                archive.source_record_id
+            )
+
+        elif archive.source_module == 'MEETING':
+
+            record = Meeting.query.get(
+                archive.source_record_id
+            )
+
+        elif archive.source_module == 'PROPOSAL':
+
+            record = Proposal.query.get(
+                archive.source_record_id
+            )
+
+        else:
+            continue
+
+        if record and can_access_archived_record(
+            archive.source_module,
+            record
+        ):
+
+            records[archive.source_module].append(
+                {
+                    'archive': archive,
+                    'record': record
+                }
+            )
+
+    return records
+
+
+@app.route('/never-picks')
+def never_picks():
+
+    if not has_access(
+        'ADMIN',
+        'COMMERCIALS',
+        'SALES'
+    ):
+        return redirect(url_for('dashboard'))
+
+    records = get_archive_records(
+        'NEVER_PICKS'
+    )
+
+    return render_template(
+        'record_archives.html',
+        archive_type='NEVER_PICKS',
+        records=records
+    )
+
+@app.route('/discarded')
+def discarded():
+
+    if not has_access(
+        'ADMIN',
+        'COMMERCIALS',
+        'SALES'
+    ):
+        return redirect(url_for('dashboard'))
+
+    records = get_archive_records(
+        'DISCARDED'
+    )
+
+    return render_template(
+        'record_archives.html',
+        archive_type='DISCARDED',
+        records=records
+    )
+
+@app.route('/installed')
+def installed():
+
+    if not has_access(
+        'ADMIN',
+        'COMMERCIALS',
+        'SALES'
+    ):
+        return redirect(url_for('dashboard'))
+
+    records = get_archive_records(
+        'INSTALLED'
+    )
+
+    return render_template(
+        'record_archives.html',
+        archive_type='INSTALLED',
+        records=records
+    )
+
+@app.route(
+    '/archive-record/<source_module>/<int:record_id>',
+    methods=['POST']
+)
+def archive_record_action(source_module, record_id):
+
+    if not has_access(
+        'ADMIN',
+        'COMMERCIALS',
+        'SALES'
+    ):
+        return redirect(url_for('dashboard'))
+
+    source_module = source_module.upper()
+
+    archive_type = request.form.get(
+        'archive_type',
+        ''
+    ).upper()
+
+    if archive_type not in (
+        'NEVER_PICKS',
+        'DISCARDED'
+    ):
+        flash('Invalid archive destination.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    discard_reason = request.form.get(
+        'discard_reason',
+        ''
+    ).strip()
+
+    if archive_type == 'DISCARDED' and not discard_reason:
+        flash(
+            'Please provide a reason for discarding this record.',
+            'danger'
+        )
+        return redirect(
+            request.referrer or url_for('dashboard')
+        )
+
+    models = {
+        'LEAD': Lead,
+        'MEETING': Meeting,
+        'PROPOSAL': Proposal
+    }
+
+    model = models.get(source_module)
+
+    if not model:
+        flash('Invalid record module.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    record = model.query.get_or_404(record_id)
+
+    if not can_access_archived_record(
+        source_module,
+        record
+    ):
+        flash('You do not have permission to move this record.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    try:
+
+        archive_record(
+            source_module,
+            record_id,
+            archive_type,
+            discard_reason=discard_reason
+        )
+
+        db.session.commit()
+
+        flash(
+            'Record moved successfully.',
+            'success'
+        )
+
+    except Exception as error:
+
+        db.session.rollback()
+
+        flash(
+            f'Unable to archive record: {error}',
+            'danger'
+        )
+
+    return redirect(
+        request.referrer or url_for('dashboard')
+    )
+
+@app.route(
+    '/restore-never-pick/<source_module>/<int:record_id>',
+    methods=['POST']
+)
+def restore_never_pick(source_module, record_id):
+
+    if not has_access(
+        'ADMIN',
+        'COMMERCIALS',
+        'SALES'
+    ):
+        return redirect(url_for('dashboard'))
+
+    source_module = source_module.upper()
+
+    archive = RecordArchive.query.filter_by(
+        source_module=source_module,
+        source_record_id=record_id,
+        archive_type='NEVER_PICKS'
+    ).first_or_404()
+
+    models = {
+        'LEAD': Lead,
+        'MEETING': Meeting,
+        'PROPOSAL': Proposal
+    }
+
+    model = models.get(source_module)
+
+    if not model:
+        flash('Invalid record module.', 'danger')
+        return redirect(url_for('never_picks'))
+
+    record = model.query.get_or_404(record_id)
+
+    if not can_access_archived_record(
+        source_module,
+        record
+    ):
+        flash('You do not have permission to restore this record.', 'danger')
+        return redirect(url_for('never_picks'))
+
+    try:
+
+        db.session.delete(archive)
+
+        db.session.commit()
+
+        flash(
+            'Record restored to its original module.',
+            'success'
+        )
+
+    except Exception as error:
+
+        db.session.rollback()
+
+        flash(
+            f'Unable to restore record: {error}',
+            'danger'
+        )
+
+    return redirect(
+        url_for('never_picks')
+    )
+
+def create_proposal_from_lead(lead, form_data):
+
+    proposal_shared_by = form_data.get(
+        'proposal_shared_by',
+        ''
+    ).strip()
+
+    date_of_last_followup = form_data.get(
+        'date_of_last_followup',
+        ''
+    ).strip()
+
+    next_to_call = form_data.get(
+        'proposal_next_to_call',
+        ''
+    ).strip()
+
+    if not proposal_shared_by:
+
+        raise ValueError(
+            'Proposal Shared By is required.'
+        )
+
+    if not date_of_last_followup:
+
+        raise ValueError(
+            'Date Of Last Followup is required.'
+        )
+
+    if not next_to_call:
+
+        raise ValueError(
+            'Next To Call is required.'
+        )
+
+    date_of_last_followup = datetime.strptime(
+        date_of_last_followup,
+        '%Y-%m-%d'
+    ).date()
+
+    next_to_call = datetime.strptime(
+        next_to_call,
+        '%Y-%m-%d'
+    ).date()
+
+    proposal = Proposal(
+
+        meeting_id=None,
+
+        drawing_id=None,
+
+        reference_no=None,
+
+        name=lead.name,
+
+        phone_no_client=lead.phone,
+
+        site_address=lead.location,
+
+        proposal_shared_by=proposal_shared_by,
+
+        date_of_last_followup=date_of_last_followup,
+
+        next_to_call=next_to_call,
+
+        record_owner=session['username']
+
+    )
+
+    db.session.add(
+        proposal
+    )
+
+    db.session.flush()
+
+    log_activity(
+
+        'PROPOSAL',
+
+        proposal.proposal_id,
+
+        'CREATED'
+
+    )
+
+    return proposal
 
 @app.route('/add-lead',
            methods=['GET','POST'])
@@ -7083,6 +7712,7 @@ def add_lead():
             next_to_call=next_to_call,
             next_action=next_action,
             recent=recent,
+            status=request.form.get('status') or None,
             record_owner=session[
                 'username'
             ]
@@ -7106,6 +7736,85 @@ def add_lead():
             )
 
             db.session.add(sharing)
+
+        selected_status = request.form.get(
+            'status',
+            ''
+        ).strip()
+
+        try:
+
+            allowed_statuses = {
+                '',
+                'Proposal Sent',
+                'Not Interested',
+                'Never Picks',
+                'Discarded',
+                'Installed'
+            }
+
+            if selected_status not in allowed_statuses:
+
+                raise ValueError(
+                    'Invalid Lead status selected.'
+                )
+            discard_reason = request.form.get(
+                'discard_reason',
+                ''
+            ).strip()
+
+            if (
+                selected_status in ('Not Interested', 'Discarded')
+                and not discard_reason
+            ):
+                raise ValueError(
+                    'Discard reason is required.'
+                )
+            if selected_status == 'Proposal Sent':
+
+                create_proposal_from_lead(
+                    lead,
+                    request.form
+                )
+
+            elif selected_status == 'Never Picks':
+
+                archive_record(
+                    'LEAD',
+                    lead.lead_id,
+                    'NEVER_PICKS'
+                )
+            elif selected_status == 'Installed':
+
+                archive_record(
+                    'LEAD',
+                    lead.lead_id,
+                    'INSTALLED'
+                )
+            elif selected_status in (
+                'Not Interested',
+                'Discarded'
+            ):
+
+                archive_record(
+                    'LEAD',
+                    lead.lead_id,
+                    'DISCARDED',
+                    discard_reason=discard_reason
+                )
+
+        except Exception as error:
+
+            db.session.rollback()
+
+            flash(
+                str(error)
+            )
+
+            return redirect(
+                url_for('add_lead')
+            )
+
         log_activity(
 
             'LEAD',
@@ -7194,7 +7903,21 @@ def add_lead():
     else:
 
         base_query = Lead.query
-
+    base_query = base_query.filter(
+        ~Lead.lead_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='LEAD'
+            )
+        )
+    )
+    base_query = base_query.filter(
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
+    )
     base_query = apply_export_filters(
 
         query=base_query,
@@ -7222,7 +7945,18 @@ def add_lead():
         ]
 
     )
+    lead_incharge = request.args.get(
+        'lead_incharge',
+        ''
+    ).strip()
 
+    if lead_incharge:
+
+        base_query = base_query.filter(
+            Lead.lead_incharge.ilike(
+                f'%{lead_incharge}%'
+            )
+        )
     all_leads = base_query.all()
 
     owners = User.query.order_by(
@@ -7373,7 +8107,10 @@ def edit_lead(lead_id):
         lead.recent = request.form.get(
             'recent'
         )
-
+        selected_status = request.form.get(
+            'status',
+            ''
+        ).strip()
         lead.date_of_1st_followup = (
             datetime.strptime(
                 request.form.get(
@@ -7404,34 +8141,122 @@ def edit_lead(lead_id):
             'next_action'
         )
 
-        db.session.flush()
-        log_activity(
+        previous_status = lead.status
 
-            'LEAD',
+        lead.status = selected_status or None
 
-            lead.lead_id,
+        try:
 
-            'UPDATED'
+            allowed_statuses = {
+                '',
+                'Proposal Sent',
+                'Not Interested',
+                'Never Picks',
+                'Discarded',
+                'Installed'
+            }
 
-        )
+            if selected_status not in allowed_statuses:
 
-        cohost = request.form.get("cohost")
+                raise ValueError(
+                    'Invalid Lead status selected.'
+                )
+            discard_reason = request.form.get(
+                'discard_reason',
+                ''
+            ).strip()
 
-        RecordSharing.query.filter_by(
-            module_name="LEAD",
-            record_id=lead.lead_id
-        ).delete()
+            if (
+                selected_status in ('Not Interested', 'Discarded')
+                and not discard_reason
+            ):
+                raise ValueError(
+                    'Discard reason is required.'
+                )
+            if (
+                selected_status == 'Proposal Sent'
+                and previous_status != 'Proposal Sent'
+            ):
 
-        if cohost:
-            db.session.add(
-                RecordSharing(
-                    module_name="LEAD",
-                    record_id=lead.lead_id,
-                    host_username=lead.record_owner,
-                    cohost_username=cohost
+                create_proposal_from_lead(
+                    lead,
+                    request.form
+                )
+
+            elif selected_status == 'Never Picks':
+
+                archive_record(
+                    'LEAD',
+                    lead.lead_id,
+                    'NEVER_PICKS'
+                )
+
+            elif selected_status == 'Installed':
+
+                archive_record(
+                    'LEAD',
+                    lead.lead_id,
+                    'INSTALLED'
+                )
+
+            elif selected_status in (
+                'Not Interested',
+                'Discarded'
+            ):
+
+                archive_record(
+                    'LEAD',
+                    lead.lead_id,
+                    'DISCARDED',
+                    discard_reason=discard_reason
+                )
+
+            db.session.flush()
+
+            log_activity(
+
+                'LEAD',
+
+                lead.lead_id,
+
+                'UPDATED'
+
+            )
+
+            cohost = request.form.get("cohost")
+
+            RecordSharing.query.filter_by(
+                module_name="LEAD",
+                record_id=lead.lead_id
+            ).delete()
+
+            if cohost:
+
+                db.session.add(
+                    RecordSharing(
+                        module_name="LEAD",
+                        record_id=lead.lead_id,
+                        host_username=lead.record_owner,
+                        cohost_username=cohost
+                    )
+                )
+
+            db.session.commit()
+
+        except Exception as error:
+
+            db.session.rollback()
+
+            flash(
+                f'Unable to update Lead: {error}'
+            )
+
+            return redirect(
+                url_for(
+                    'edit_lead',
+                    lead_id=lead.lead_id
                 )
             )
-        db.session.commit()
 
         return redirect(
             url_for(
@@ -8279,6 +9104,21 @@ def add_meeting():
 
         all_leads = Lead.query.all()
 
+    archived_lead_ids = {
+        row[0]
+        for row in db.session.query(
+            RecordArchive.source_record_id
+        ).filter_by(
+            source_module='LEAD'
+        ).all()
+    }
+
+    all_leads = [
+        lead
+        for lead in all_leads
+        if lead.lead_id not in archived_lead_ids
+    ]
+
     return render_template(
 
         'add_meeting.html',
@@ -8605,6 +9445,24 @@ def edit_meeting(
     else:
 
         all_leads = Lead.query.all()
+
+    archived_lead_ids = {
+        row[0]
+        for row in db.session.query(
+            RecordArchive.source_record_id
+        ).filter_by(
+            source_module='LEAD'
+        ).all()
+    }
+
+    all_leads = [
+        lead
+        for lead in all_leads
+        if (
+            lead.lead_id not in archived_lead_ids
+            or lead.lead_id == meeting.lead_id
+        )
+    ]
 
     if request.method == 'POST':
         action = request.form.get(
@@ -17610,8 +18468,12 @@ def sales_employee(
         username=username
     ).first_or_404()
 
-    lead_count = Lead.query.filter_by(
-        record_owner=username
+    lead_count = Lead.query.filter(
+        Lead.record_owner == username,
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
     ).count()
 
     meeting_count = Meeting.query.filter_by(
@@ -17685,7 +18547,21 @@ def employee_leads(
     query = Lead.query.filter_by(
         record_owner=username
     )
-
+    query = query.filter(
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
+    )
+    query = query.filter(
+        ~Lead.lead_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='LEAD'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,
@@ -17758,7 +18634,15 @@ def employee_meetings(
         record_owner=username
 
     )
-
+    query = query.filter(
+        ~Meeting.meeting_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='MEETING'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,
@@ -17961,7 +18845,15 @@ def employee_proposals(
         record_owner=username
 
     )
-
+    query = query.filter(
+        ~Proposal.proposal_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='PROPOSAL'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,
@@ -18263,7 +19155,21 @@ def commercial_leads():
         )
 
     )
-
+    query = query.filter(
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
+    )
+    query = query.filter(
+        ~Lead.lead_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='LEAD'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,
@@ -18363,7 +19269,15 @@ def commercial_meetings():
         )
 
     )
-
+    query = query.filter(
+        ~Meeting.meeting_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='MEETING'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,
@@ -18825,7 +19739,12 @@ def organization():
                 'dashboard'
             )
         )
-    total_leads = Lead.query.count()
+    total_leads = Lead.query.filter(
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
+    ).count()
     total_meetings = Meeting.query.count()
     total_visits = Visit.query.count()
     total_drawings = Drawing.query.count()
@@ -18862,7 +19781,21 @@ def organization_leads():
         )
 
     query = Lead.query
-
+    query = query.filter(
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
+    )
+    query = query.filter(
+        ~Lead.lead_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='LEAD'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,
@@ -18922,7 +19855,15 @@ def organization_meetings():
         return redirect(url_for('dashboard'))
 
     query = Meeting.query
-
+    query = query.filter(
+        ~Meeting.meeting_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='MEETING'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,
@@ -19636,28 +20577,33 @@ def global_search():
     if search:
 
         leads = search_records(
-
             Lead,
-
             [
-
                 Lead.name,
-
                 Lead.reference,
-
                 Lead.location,
-
                 Lead.phone,
-
                 Lead.responses,
-
                 Lead.recent
-
             ],
-
             search
-
         )
+
+        leads = [
+            lead
+            for lead in leads
+            if (
+                lead.status != 'Proposal Sent'
+                and lead.lead_id not in {
+                    row[0]
+                    for row in db.session.query(
+                        RecordArchive.source_record_id
+                    ).filter_by(
+                        source_module='LEAD'
+                    ).all()
+                }
+            )
+        ]
 
         meetings = search_records(
 
@@ -20068,13 +21014,33 @@ def tasks():
                 return counts
 
             model_fields = (
-                (Lead, Lead.next_to_call),
-                (Meeting, Meeting.date_to_call_next),
-                (Proposal, Proposal.next_to_call),
-                (SalesPipeline, SalesPipeline.followup_date)
+                (
+                    Lead,
+                    Lead.lead_id,
+                    Lead.next_to_call,
+                    'LEAD'
+                ),
+                (
+                    Meeting,
+                    Meeting.meeting_id,
+                    Meeting.date_to_call_next,
+                    'MEETING'
+                ),
+                (
+                    Proposal,
+                    Proposal.proposal_id,
+                    Proposal.next_to_call,
+                    'PROPOSAL'
+                ),
+                (
+                    SalesPipeline,
+                    SalesPipeline.sales_id,
+                    SalesPipeline.followup_date,
+                    None
+                )
             )
 
-            for model, date_column in model_fields:
+            for model, id_column, date_column, module_name in model_fields:
 
                 owner_query = model.query.filter(
                     model.record_owner.in_(owner_usernames),
@@ -20082,6 +21048,25 @@ def tasks():
                     date_column <= week_end
                 )
 
+                if module_name:
+
+                    owner_query = owner_query.filter(
+                        ~id_column.in_(
+                            db.session.query(
+                                RecordArchive.source_record_id
+                            ).filter_by(
+                                source_module=module_name
+                            )
+                        )
+                    )
+                if model is Lead:
+
+                    owner_query = owner_query.filter(
+                        or_(
+                            Lead.status.is_(None),
+                            Lead.status != 'Proposal Sent'
+                        )
+                    )
                 counts['overdue'] += owner_query.filter(
                     date_column < today
                 ).count()
@@ -22535,7 +23520,33 @@ def export_leads():
     else:
 
         query = Lead.query
+    query = query.filter(
+        ~Lead.lead_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='LEAD'
+            )
+        )
+    )
+    query = query.filter(
+        or_(
+            Lead.status.is_(None),
+            Lead.status != 'Proposal Sent'
+        )
+    )
+    lead_incharge = request.args.get(
+        'lead_incharge',
+        ''
+    ).strip()
 
+    if lead_incharge:
+
+        query = query.filter(
+            Lead.lead_incharge.ilike(
+                f'%{lead_incharge}%'
+            )
+        )
     query = apply_export_filters(
 
         query=query,
@@ -22830,6 +23841,15 @@ def export_proposals():
 
         query = Proposal.query
 
+    query = query.filter(
+        ~Proposal.proposal_id.in_(
+            db.session.query(
+                RecordArchive.source_record_id
+            ).filter_by(
+                source_module='PROPOSAL'
+            )
+        )
+    )
     query = apply_export_filters(
 
         query=query,

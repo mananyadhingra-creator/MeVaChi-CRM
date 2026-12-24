@@ -452,6 +452,40 @@
             </a>
 
         </div>
+        <div class="col-lg-3 col-md-4 col-sm-6">
+
+            <a href="{{ url_for('installed') }}"
+               class="card module-card text-center">
+
+                <i class="bi bi-check-circle-fill text-success me-1"></i>
+                Installed
+
+            </a>
+
+        </div>
+        <div class="col-lg-3 col-md-4 col-sm-6">
+
+            <a href="{{ url_for('never_picks') }}"
+               class="card module-card text-center">
+
+                <i class="bi bi-arrow-return-left text-warning me-1"></i>
+                Never Picks
+
+            </a>
+
+        </div>
+
+        <div class="col-lg-3 col-md-4 col-sm-6">
+
+            <a href="{{ url_for('discarded') }}"
+               class="card module-card text-center">
+
+                <i class="bi bi-archive text-danger me-1"></i>
+                Discarded
+
+            </a>
+
+        </div>
         {% endif %}
         {% if session.get('role') in ['ADMIN', 'COMMERCIALS'] %}
         <div class="col-lg-3 col-md-4 col-sm-6">

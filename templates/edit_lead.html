@@ -44,7 +44,7 @@
             Lead Management
         </h2>
 
-        <form method="POST">
+        <form method="POST" id="editLeadForm">
 
             <div class="row">
 
@@ -221,7 +221,139 @@
                           class="form-control">{{ lead.recent }}</textarea>
 
             </div>
+            <div class="mb-3">
 
+                <label class="form-label">
+                    Status
+                </label>
+
+                <select name="status"
+                        id="leadStatus"
+                        data-original-status="{{ lead.status or '' }}"
+                        class="form-select">
+
+                    <option value=""
+                        {% if not lead.status %}selected{% endif %}>
+                        Select Status
+                    </option>
+
+                    <option value="Proposal Sent"
+                        {% if lead.status == 'Proposal Sent' %}selected{% endif %}>
+                        Proposal Sent
+                    </option>
+
+                    <option value="Installed"
+                        {% if lead.status == 'Installed' %}selected{% endif %}>
+                        Installed
+                    </option>
+
+                    <option value="Not Interested"
+                        {% if lead.status == 'Not Interested' %}selected{% endif %}>
+                        Not Interested
+                    </option>
+
+                    <option value="Never Picks"
+                        {% if lead.status == 'Never Picks' %}selected{% endif %}>
+                        Never Picks
+                    </option>
+
+                    <option value="Discarded"
+                        {% if lead.status == 'Discarded' %}selected{% endif %}>
+                        Discarded
+                    </option>
+
+                </select>
+
+            </div>
+            <div class="modal fade" id="proposalModal" tabindex="-1">
+
+                <div class="modal-dialog modal-dialog-centered">
+
+                    <div class="modal-content">
+
+                        <div class="modal-header">
+
+                            <h5 class="modal-title">
+                                Create Proposal
+                            </h5>
+
+                            <button type="button"
+                                    class="btn-close"
+                                    data-bs-dismiss="modal">
+                            </button>
+
+                        </div>
+
+                        <div class="modal-body">
+
+                            <div class="mb-3">
+
+                                <label class="form-label">
+                                    Proposal Shared By <span class="text-danger">*</span>
+                                </label>
+
+                                <input type="text"
+                                       name="proposal_shared_by"
+                                       form="editLeadForm"
+                                       class="form-control"
+                                       required
+                                       disabled>
+
+                            </div>
+
+                            <div class="mb-3">
+
+                                <label class="form-label">
+                                    Date of Last Followup <span class="text-danger">*</span>
+                                </label>
+
+                                <input type="date"
+                                       name="date_of_last_followup"
+                                       form="editLeadForm"
+                                       class="form-control"
+                                       required
+                                       disabled>
+
+                            </div>
+
+                            <div class="mb-3">
+
+                                <label class="form-label">
+                                    Next To Call <span class="text-danger">*</span>
+                                </label>
+
+                                <input type="date"
+                                       name="proposal_next_to_call"
+                                       form="editLeadForm"
+                                       class="form-control"
+                                       required
+                                       disabled>
+
+                            </div>
+
+                        </div>
+
+                        <div class="modal-footer">
+
+                            <button type="button"
+                                    class="btn btn-secondary"
+                                    data-bs-dismiss="modal">
+                                Cancel
+                            </button>
+
+                            <button type="button"
+                                    class="btn btn-dark"
+                                    id="confirmProposal">
+                                Create Proposal
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
             <div class="text-center">
 
                 <button type="submit"
@@ -230,15 +362,171 @@
                     Update Lead
 
                 </button>
-                
-
+            </div>
+        </form>
     </div>
 
 </div>
 
-
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+
+const leadForm = document.getElementById("editLeadForm");
+
+const leadStatus = document.getElementById("leadStatus");
+
+const proposalModalElement = document.getElementById("proposalModal");
+
+const proposalModal = new bootstrap.Modal(
+    proposalModalElement
+);
+
+let proposalConfirmed = false;
+
+proposalModalElement.addEventListener(
+    "shown.bs.modal",
+    function() {
+
+        const proposalFields = proposalModalElement.querySelectorAll(
+            '[name="proposal_shared_by"], [name="date_of_last_followup"], [name="proposal_next_to_call"]'
+        );
+
+        proposalFields.forEach(function(field) {
+
+            field.disabled = false;
+
+        });
+
+    }
+);
+
+let discardReasonConfirmed = false;
+
+const discardReasonInput = document.createElement("input");
+
+discardReasonInput.type = "hidden";
+discardReasonInput.name = "discard_reason";
+
+leadForm.appendChild(discardReasonInput);
+
+leadForm.addEventListener("submit", function(e) {
+
+    if (
+        leadStatus.value === "Not Interested" ||
+        leadStatus.value === "Discarded"
+    ) {
+
+        if (discardReasonConfirmed) {
+            return;
+        }
+
+        e.preventDefault();
+
+        const reason = window.prompt(
+            "Please enter the reason for discarding this Lead:"
+        );
+
+        if (reason === null) {
+            return;
+        }
+
+        if (!reason.trim()) {
+            alert("Discard reason is mandatory.");
+            return;
+        }
+
+        discardReasonInput.value = reason.trim();
+        discardReasonConfirmed = true;
+
+        leadForm.requestSubmit();
+
+        return;
+    }
+
+    const originalStatus = leadStatus.dataset.originalStatus;
+
+    if (
+        leadStatus.value !== "Proposal Sent" ||
+        originalStatus === "Proposal Sent"
+    ) {
+        return;
+    }
+
+    if (proposalConfirmed) {
+        return;
+    }
+
+    e.preventDefault();
+
+    proposalModal.show();
+
+});
+
+document.getElementById("confirmProposal").addEventListener(
+    "click",
+    function() {
+
+        const sharedBy = proposalModalElement.querySelector(
+            '[name="proposal_shared_by"]'
+        );
+
+        const lastFollowup = proposalModalElement.querySelector(
+            '[name="date_of_last_followup"]'
+        );
+
+        const proposalNextCall = proposalModalElement.querySelector(
+            '[name="proposal_next_to_call"]'
+        );
+
+        if (
+            !sharedBy.value.trim() ||
+            !lastFollowup.value ||
+            !proposalNextCall.value
+        ) {
+
+            alert("Please fill all mandatory Proposal fields.");
+
+            return;
+
+        }
+
+        proposalConfirmed = true;
+
+        proposalModal.hide();
+
+    }
+);
+
+proposalModalElement.addEventListener(
+    "hidden.bs.modal",
+    function() {
+
+        if (proposalConfirmed) {
+
+            leadForm.requestSubmit();
+
+        } else {
+
+            const proposalFields = proposalModalElement.querySelectorAll(
+                "input"
+            );
+
+            proposalFields.forEach(function(field) {
+
+                field.disabled = true;
+
+            });
+
+        }
+
+    }
+);
+
+</script>
+
 <script src="{{ url_for('static', filename='js/mevachi-ui.js') }}"></script>
+
 </body>
 
 </html>
