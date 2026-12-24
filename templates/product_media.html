@@ -66,11 +66,23 @@
             </p>
         </div>
 
-        <a href="{{ url_for('dashboard') }}"
-           class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left"></i> Back to Dashboard
-        </a>
+        <div class="d-flex gap-2">
 
+            <a href="javascript:history.back()"
+               class="btn btn-outline-secondary">
+
+                Back
+
+            </a>
+
+            <a href="/dashboard"
+               class="btn btn-dark">
+
+                Back to Dashboard
+
+            </a>
+
+        </div>
     </div>
 
     {% with messages = get_flashed_messages() %}

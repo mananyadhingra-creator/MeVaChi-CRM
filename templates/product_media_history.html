@@ -47,13 +47,23 @@
             </p>
         </div>
 
-        <a href="{{ url_for('product_media_library') }}"
-           class="btn btn-outline-secondary">
+        <div class="d-flex gap-2">
 
-            <i class="bi bi-arrow-left"></i>
-            Back to Library
+            <a href="javascript:history.back()"
+               class="btn btn-outline-secondary">
 
-        </a>
+                Back
+
+            </a>
+
+            <a href="/dashboard"
+               class="btn btn-dark">
+
+                Back to Dashboard
+
+            </a>
+
+        </div>
 
     </div>
 

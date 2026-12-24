@@ -19200,6 +19200,18 @@ def commercial_leads():
 
     )
 
+    lead_incharge = request.args.get(
+        'lead_incharge',
+        ''
+    ).strip()
+
+    if lead_incharge:
+        query = query.filter(
+            Lead.lead_incharge.ilike(
+                f'%{lead_incharge}%'
+            )
+        )
+
     leads = query.order_by(
 
         Lead.lead_id.desc()
