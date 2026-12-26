@@ -131,7 +131,18 @@
 
                     <td>{{ request.requested_on }}</td>
 
+
                     <td>
+
+                        <a href="{{ url_for(
+                            'view_delete_request',
+                            request_id=request.request_id
+                        ) }}"
+                           class="btn btn-primary btn-sm mb-1">
+
+                            View
+
+                        </a>
 
                         {% if request.status == 'PENDING' %}
 
@@ -139,7 +150,7 @@
                             'approve_delete_request',
                             request_id=request.request_id
                         ) }}"
-                           class="btn btn-success btn-sm">
+                           class="btn btn-success btn-sm mb-1">
 
                             Approve
 
@@ -149,13 +160,30 @@
                             'reject_delete_request',
                             request_id=request.request_id
                         ) }}"
-                           class="btn btn-danger btn-sm">
+                           class="btn btn-danger btn-sm mb-1">
 
                             Reject
 
                         </a>
 
                         {% endif %}
+
+                        <form method="POST"
+                              action="{{ url_for(
+                                  'permanently_delete_request',
+                                  request_id=request.request_id
+                              ) }}"
+                              style="display:inline;"
+                              onsubmit="return confirm('Are you sure? This will permanently remove only this entry from Delete Requests. The original record will NOT be deleted.');">
+
+                            <button type="submit"
+                                    class="btn btn-outline-danger btn-sm mb-1">
+
+                                Permanently Delete
+
+                            </button>
+
+                        </form>
 
                     </td>
 

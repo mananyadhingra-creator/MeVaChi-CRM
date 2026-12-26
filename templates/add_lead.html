@@ -246,6 +246,9 @@
                     <option value="Proposal Sent">
                         Proposal Sent
                     </option>
+                    <option value="Advance Received">
+                        Advance Received
+                    </option>
 
                     <option value="Installed">
                         Installed
@@ -688,7 +691,10 @@ leadForm.addEventListener("submit", function(e) {
         return;
     }
 
-    if (leadStatus.value !== "Proposal Sent") {
+    if (
+        leadStatus.value !== "Proposal Sent" &&
+        leadStatus.value !== "Advance Received"
+    ) {
         return;
     }
 

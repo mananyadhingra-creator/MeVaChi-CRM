@@ -398,7 +398,10 @@ def get_dashboard_notifications(
     lead_base = lead_base.filter(
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     )
 
@@ -7755,6 +7758,7 @@ def add_lead():
             allowed_statuses = {
                 '',
                 'Proposal Sent',
+                'Advance Received',
                 'Not Interested',
                 'Never Picks',
                 'Discarded',
@@ -7778,7 +7782,10 @@ def add_lead():
                 raise ValueError(
                     'Discard reason is required.'
                 )
-            if selected_status == 'Proposal Sent':
+            if selected_status in (
+                'Proposal Sent',
+                'Advance Received'
+            ):
 
                 create_proposal_from_lead(
                     lead,
@@ -7923,7 +7930,10 @@ def add_lead():
     base_query = base_query.filter(
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     )
     base_query = apply_export_filters(
@@ -8158,6 +8168,7 @@ def edit_lead(lead_id):
             allowed_statuses = {
                 '',
                 'Proposal Sent',
+                'Advance Received',
                 'Not Interested',
                 'Never Picks',
                 'Discarded',
@@ -8182,8 +8193,14 @@ def edit_lead(lead_id):
                     'Discard reason is required.'
                 )
             if (
-                selected_status == 'Proposal Sent'
-                and previous_status != 'Proposal Sent'
+                selected_status in (
+                    'Proposal Sent',
+                    'Advance Received'
+                )
+                and previous_status not in (
+                    'Proposal Sent',
+                    'Advance Received'
+                )
             ):
 
                 create_proposal_from_lead(
@@ -18480,7 +18497,10 @@ def sales_employee(
         Lead.record_owner == username,
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     ).count()
 
@@ -18558,7 +18578,10 @@ def employee_leads(
     query = query.filter(
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     )
     query = query.filter(
@@ -19166,7 +19189,10 @@ def commercial_leads():
     query = query.filter(
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     )
     query = query.filter(
@@ -19762,7 +19788,10 @@ def organization():
     total_leads = Lead.query.filter(
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     ).count()
     total_meetings = Meeting.query.count()
@@ -19804,7 +19833,10 @@ def organization_leads():
     query = query.filter(
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     )
     query = query.filter(
@@ -20613,7 +20645,10 @@ def global_search():
             lead
             for lead in leads
             if (
-                lead.status != 'Proposal Sent'
+                lead.status not in (
+                    'Proposal Sent',
+                    'Advance Received'
+                )
                 and lead.lead_id not in {
                     row[0]
                     for row in db.session.query(
@@ -21084,7 +21119,10 @@ def tasks():
                     owner_query = owner_query.filter(
                         or_(
                             Lead.status.is_(None),
-                            Lead.status != 'Proposal Sent'
+                            ~Lead.status.in_([
+                                'Proposal Sent',
+                                'Advance Received'
+                            ])
                         )
                     )
                 counts['overdue'] += owner_query.filter(
@@ -21955,6 +21993,109 @@ def delete_requests():
 
         search=search
 
+    )
+
+@app.route(
+    '/view-delete-request/<int:request_id>'
+)
+def view_delete_request(request_id):
+
+    if session.get('role') != 'ADMIN':
+
+        return redirect(
+            url_for('dashboard')
+        )
+
+    request_obj = DeleteRequest.query.get_or_404(
+        request_id
+    )
+
+    detail_routes = {
+        'LEAD': (Lead, 'lead_details', 'lead_id'),
+        'MEETING': (Meeting, 'meeting_details', 'meeting_id'),
+        'VISIT': (Visit, 'visit_details', 'visit_id'),
+        'DRAWING': (Drawing, 'drawing_details', 'drawing_id'),
+        'PROPOSAL': (Proposal, 'proposal_details', 'proposal_id'),
+        'SALES': (SalesPipeline, 'sales_details', 'sales_id'),
+        'INVOICE': (Invoice, 'invoice_details', 'invoice_id'),
+        'INSTALLATION': (Installation, 'installation_details', 'installation_id'),
+        'CLIENT': (Client, 'client_details', 'client_id'),
+        'SERVICE': (CustomerCareCard, 'service_details', 'card_id')
+    }
+
+    route_info = detail_routes.get(
+        request_obj.module_name
+    )
+
+    if not route_info:
+
+        flash('Invalid record module.', 'danger')
+
+        return redirect(
+            url_for('delete_requests')
+        )
+
+    model, endpoint, id_field = route_info
+
+    record = model.query.get(
+        request_obj.record_id
+    )
+
+    if not record:
+
+        flash('Original record could not be found.', 'danger')
+
+        return redirect(
+            url_for('delete_requests')
+        )
+
+    return redirect(
+        url_for(
+            endpoint,
+            **{id_field: request_obj.record_id}
+        )
+    )
+
+@app.route(
+    '/permanently-delete-request/<int:request_id>',
+    methods=['POST']
+)
+def permanently_delete_request(request_id):
+
+    if session.get('role') != 'ADMIN':
+
+        return redirect(
+            url_for('dashboard')
+        )
+
+    request_obj = DeleteRequest.query.get_or_404(
+        request_id
+    )
+
+    try:
+
+        db.session.delete(
+            request_obj
+        )
+
+        db.session.commit()
+
+        flash(
+            'Delete request removed successfully. Original record was not deleted.',
+            'success'
+        )
+
+    except Exception:
+
+        db.session.rollback()
+
+        flash(
+            'Unable to remove delete request.',
+            'danger'
+        )
+
+    return redirect(
+        url_for('delete_requests')
     )
 
 @app.route(
@@ -23552,7 +23693,10 @@ def export_leads():
     query = query.filter(
         or_(
             Lead.status.is_(None),
-            Lead.status != 'Proposal Sent'
+            ~Lead.status.in_([
+                'Proposal Sent',
+                'Advance Received'
+            ])
         )
     )
     lead_incharge = request.args.get(

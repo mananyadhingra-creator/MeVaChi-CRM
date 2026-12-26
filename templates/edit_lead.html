@@ -241,6 +241,11 @@
                         {% if lead.status == 'Proposal Sent' %}selected{% endif %}>
                         Proposal Sent
                     </option>
+                    <option
+                        value="Advance Received"
+                        {% if lead.status == 'Advance Received' %}selected{% endif %}>
+                        Advance Received
+                    </option>
 
                     <option value="Installed"
                         {% if lead.status == 'Installed' %}selected{% endif %}>
@@ -445,10 +450,14 @@ leadForm.addEventListener("submit", function(e) {
     }
 
     const originalStatus = leadStatus.dataset.originalStatus;
+    const proposalStatuses = [
+        "Proposal Sent",
+        "Advance Received"
+    ];
 
     if (
-        leadStatus.value !== "Proposal Sent" ||
-        originalStatus === "Proposal Sent"
+        !proposalStatuses.includes(leadStatus.value) ||
+        proposalStatuses.includes(originalStatus)
     ) {
         return;
     }

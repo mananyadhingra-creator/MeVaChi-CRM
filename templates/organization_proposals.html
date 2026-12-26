@@ -140,9 +140,9 @@
                                 Proposal Submit
                             </option>
 
-                            <option value="On Hold"
-                                {% if request.args.get('status') == 'On Hold' %}selected{% endif %}>
-                                On Hold
+                            <option value="Never Picks"
+                                {% if request.args.get('status') == 'Never Picks' %}selected{% endif %}>
+                                Never Picks
                             </option>
 
                             <option value="PO Received"
@@ -160,9 +160,9 @@
                                 Withdrawn by MVC
                             </option>
 
-                            <option value="Declined by Customer"
-                                {% if request.args.get('status') == 'Declined by Customer' %}selected{% endif %}>
-                                Declined by Customer
+                            <option value="Not Interested"
+                                {% if request.args.get('status') == 'Not Interested' %}selected{% endif %}>
+                                Not Interested
                             </option>
 
                             <option value="PI Sent"
