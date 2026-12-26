@@ -7619,7 +7619,15 @@ def create_proposal_from_lead(lead, form_data):
 
         phone_no_client=lead.phone,
 
+        source=lead.reference,
+
+        reference_source_details=lead.reference,
+
         site_address=lead.location,
+
+        remarks=lead.recent,
+
+        next_action=lead.next_action,
 
         proposal_shared_by=proposal_shared_by,
 
