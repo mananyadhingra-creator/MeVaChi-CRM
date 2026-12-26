@@ -134,16 +134,6 @@
 
                     <td>
 
-                        <a href="{{ url_for(
-                            'view_delete_request',
-                            request_id=request.request_id
-                        ) }}"
-                           class="btn btn-primary btn-sm mb-1">
-
-                            View
-
-                        </a>
-
                         {% if request.status == 'PENDING' %}
 
                         <a href="{{ url_for(
