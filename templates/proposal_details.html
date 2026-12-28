@@ -59,7 +59,10 @@
                 <th>Name</th>
                 <td>{{ proposal.name }}</td>
             </tr>
-
+            <tr>
+                <th>Company Name</th>
+                <td>{{ proposal.company_name or '' }}</td>
+            </tr>
             <tr>
                 <th>Phone No Client</th>
                 <td>{% set phone_link = proposal.phone_no_client | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ proposal.phone_no_client }}</a>{% else %}{{ proposal.phone_no_client }}{% endif %}</td>

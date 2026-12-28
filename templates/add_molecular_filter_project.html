@@ -1,0 +1,426 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Add Molecular Filter Project</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mevachi-crm.css') }}">
+    <style>
+        .section-card { margin-bottom: 22px; }
+        .section-title { font-weight: 700; margin-bottom: 18px; }
+        .dynamic-row { border: 1px solid #dee2e6; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+        .total-box { background: #f8f9fa; padding: 16px; border-radius: 8px; }
+    </style>
+</head>
+
+<body class="mevachi-app">
+
+<div class="container py-5">
+
+    <div class="d-flex justify-content-end gap-2 mb-3 mevachi-page-nav">
+        <a href="{{ url_for('employee_molecular_filters', username=user.username) }}" class="btn btn-outline-secondary">Back</a>
+        <a href="/dashboard" class="btn btn-dark">Back to Dashboard</a>
+    </div>
+
+    <h2 class="mb-1">{{ user.full_name }}</h2>
+    <p class="text-muted mb-4">Add Molecular Filter Project</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    <form method="POST" enctype="multipart/form-data">
+
+        <div class="card shadow-sm section-card">
+            <div class="card-body">
+                <h5 class="section-title">1. Project Details</h5>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Project Type *</label>
+                        <select name="project_type" id="projectType" class="form-select" required>
+                            <option value="">Select Project Type</option>
+                            <option>Hospitals</option>
+                            <option>Diagnostics Centres</option>
+                            <option>Data Centres</option>
+                            <option>IT</option>
+                            <option>Hotels</option>
+                            <option>Others</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6 d-none" id="projectOtherBox">
+                        <label class="form-label">Specify Project Type *</label>
+                        <input type="text" name="project_type_other" class="form-control">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm section-card">
+            <div class="card-body">
+                <h5 class="section-title">2. Client Details</h5>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Client Name</label>
+                        <input type="text" name="client_name" class="form-control">
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Concerned Person</label>
+                        <input type="text" name="concerned_person" class="form-control">
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Department</label>
+                        <input type="text" name="department" class="form-control">
+                    </div>
+
+                    <div class="col-md-12">
+                        <label class="form-label">Client Address</label>
+                        <textarea name="client_address" class="form-control" rows="3"></textarea>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm section-card">
+            <div class="card-body">
+                <h5 class="section-title">3. Type of Units</h5>
+
+                <div id="unitRows"></div>
+
+                <button type="button" class="btn btn-outline-primary btn-sm" onclick="addUnitRow()">
+                    <i class="bi bi-plus-lg"></i> Add Unit Type
+                </button>
+
+                <div class="mt-3 total-box">
+                    <strong>Total Number of Units:</strong>
+                    <span id="totalUnits" class="ms-2">0</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm section-card">
+            <div class="card-body">
+                <h5 class="section-title">4. Select Products</h5>
+
+                <div class="row g-3">
+                    {% for product in ['PPU', 'AMC', 'CMC', 'On Guard Testing', 'Coupon Testing', 'Filters'] %}
+                    <div class="col-md-4 col-6">
+                        <div class="form-check">
+                            <input class="form-check-input product-check" type="checkbox"
+                                   name="product[]" value="{{ product }}" id="product{{ loop.index }}">
+                            <label class="form-check-label" for="product{{ loop.index }}">{{ product }}</label>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <div id="filterTypesBox" class="mt-4 d-none">
+                    <label class="form-label fw-semibold">Select Filter Types</label>
+                    <div class="row g-2">
+                        {% for filter in ['PCB', 'Pre', 'Pine', 'IAQ', 'Others'] %}
+                        <div class="col-md-3 col-6">
+                            <div class="form-check">
+                                <input class="form-check-input filter-check" type="checkbox"
+                                       name="filter_type[]" value="{{ filter }}" id="filter{{ loop.index }}">
+                                <label class="form-check-label" for="filter{{ loop.index }}">{{ filter }}</label>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <div class="mt-3 d-none" id="filterOtherBox">
+                        <label class="form-label">Specify Other Filter Type</label>
+                        <input type="text" name="filter_custom_type[]" class="form-control"
+                               placeholder="Enter filter type">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm section-card">
+            <div class="card-body">
+                <h5 class="section-title">5. Costing Details</h5>
+
+                <div id="costingRows"></div>
+
+                <button type="button" class="btn btn-outline-primary btn-sm" onclick="addCostingRow()">
+                    <i class="bi bi-plus-lg"></i> Add Costing Row
+                </button>
+            </div>
+        </div>
+
+        <div class="card shadow-sm section-card">
+            <div class="card-body">
+                <h5 class="section-title">6. Revenue Details</h5>
+
+                <div id="revenueRows"></div>
+
+                <button type="button" class="btn btn-outline-primary btn-sm" onclick="addRevenueRow()">
+                    <i class="bi bi-plus-lg"></i> Add Revenue Row
+                </button>
+
+                <div class="total-box mt-4">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">GST</label>
+                            <select name="gst_percent" id="gstPercent" class="form-select">
+                                <option value="0">0%</option>
+                                <option value="18">18%</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6 d-none" id="customGstBox">
+                            <label class="form-label">Enter GST Percentage</label>
+                            <input type="number" name="custom_gst_percent" id="customGst"
+                                   class="form-control" min="0" max="100" step="0.01">
+                        </div>
+                    </div>
+
+                    <hr>
+
+                    <div class="d-flex justify-content-between mb-2">
+                        <strong>Total Amount:</strong>
+                        <span>₹<span id="grandTotal">0.00</span></span>
+                    </div>
+
+                    <div class="d-flex justify-content-between mb-2">
+                        <strong>GST Amount:</strong>
+                        <span>₹<span id="gstAmount">0.00</span></span>
+                    </div>
+
+                    <div class="d-flex justify-content-between fs-5">
+                        <strong>Final Amount:</strong>
+                        <strong>₹<span id="finalAmount">0.00</span></strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card shadow-sm section-card">
+            <div class="card-body">
+                <h5 class="section-title">7. Upload Documents</h5>
+
+                <div class="mb-2">
+                    <label class="form-label">Select Documents</label>
+                    <input type="file"
+                           name="project_documents"
+                           class="form-control"
+                           multiple>
+                    <small class="text-muted">
+                        You can upload multiple documents.
+                    </small>
+                </div>
+            </div>
+        </div>
+        <div class="d-flex justify-content-end gap-2">
+            <a href="{{ url_for('employee_molecular_filters', username=user.username) }}"
+               class="btn btn-outline-secondary">Cancel</a>
+            <button type="submit" class="btn btn-dark">
+                <i class="bi bi-check-lg"></i> Save Project
+            </button>
+        </div>
+
+    </form>
+</div>
+
+<script>
+function addUnitRow() {
+    const row = document.createElement('div');
+    row.className = 'dynamic-row unit-row';
+    row.innerHTML = `
+        <div class="row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label">Unit Type</label>
+                <select name="unit_type[]" class="form-select unit-type" required>
+                    <option value="">Select Unit</option>
+                    <option>PPU 200</option>
+                    <option>PPU 500</option>
+                    <option>PPU 1000</option>
+                    <option>DBS</option>
+                    <option>PBS</option>
+                    <option>Other</option>
+                </select>
+                <input name="unit_custom_type[]" class="form-control mt-2 d-none custom-unit"
+                       placeholder="Specify unit type">
+            </div>
+            <div class="col-md-5">
+                <label class="form-label">Quantity</label>
+                <input type="number" name="unit_quantity[]" class="form-control unit-quantity"
+                       min="0" value="0" required>
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-outline-danger w-100 remove-row">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        </div>`;
+
+    document.getElementById('unitRows').appendChild(row);
+    row.querySelector('.unit-type').addEventListener('change', function() {
+        row.querySelector('.custom-unit').classList.toggle('d-none', this.value !== 'Other');
+    });
+    row.querySelector('.unit-quantity').addEventListener('input', updateUnits);
+    row.querySelector('.remove-row').addEventListener('click', () => {
+        row.remove();
+        updateUnits();
+    });
+}
+
+function updateUnits() {
+    let total = 0;
+    document.querySelectorAll('.unit-quantity').forEach(input => {
+        total += Number(input.value) || 0;
+    });
+    document.getElementById('totalUnits').textContent = total;
+}
+
+function addCostingRow() {
+    const row = document.createElement('div');
+    row.className = 'dynamic-row';
+    row.innerHTML = `
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Filter Type</label>
+                <input name="costing_filter_type[]" class="form-control" placeholder="Filter type">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Size of Filter</label>
+                <input name="costing_filter_size[]" class="form-control" placeholder="Filter size">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Cost per Filter</label>
+                <input name="costing_cost_per_filter[]" type="number" min="0" step="0.01"
+                       class="form-control" value="0">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Cost of Testing</label>
+                <input name="costing_cost_of_testing[]" type="number" min="0" step="0.01"
+                       class="form-control" value="0">
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-outline-danger w-100 remove-row">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        </div>`;
+    document.getElementById('costingRows').appendChild(row);
+    row.querySelector('.remove-row').addEventListener('click', () => row.remove());
+}
+
+function addRevenueRow() {
+    const row = document.createElement('div');
+    row.className = 'dynamic-row revenue-row';
+    row.innerHTML = `
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Unit / Filter Item</label>
+                <input name="revenue_item_name[]" class="form-control" required>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Quantity</label>
+                <input name="revenue_quantity[]" type="number" min="0"
+                       class="form-control revenue-quantity" value="1" required>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Price per Unit / Filter (₹)</label>
+                <input name="revenue_price_per_item[]" type="number" min="0" step="0.01"
+                       class="form-control revenue-price" value="0" required>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Amount (₹)</label>
+                <input type="text" class="form-control revenue-amount" value="0.00" readonly>
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-outline-danger w-100 remove-row">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        </div>`;
+
+    document.getElementById('revenueRows').appendChild(row);
+
+    row.querySelectorAll('.revenue-quantity, .revenue-price').forEach(input => {
+        input.addEventListener('input', updateRevenue);
+    });
+
+    row.querySelector('.remove-row').addEventListener('click', () => {
+        row.remove();
+        updateRevenue();
+    });
+
+    updateRevenue();
+}
+
+function updateRevenue() {
+    let total = 0;
+
+    document.querySelectorAll('.revenue-row').forEach(row => {
+        const quantity = Number(row.querySelector('.revenue-quantity').value) || 0;
+        const price = Number(row.querySelector('.revenue-price').value) || 0;
+        const amount = quantity * price;
+
+        row.querySelector('.revenue-amount').value = amount.toFixed(2);
+        total += amount;
+    });
+
+    document.getElementById('grandTotal').textContent = total.toFixed(2);
+
+    const gstOption = document.getElementById('gstPercent').value;
+    const gstRate = gstOption === 'other'
+        ? Number(document.getElementById('customGst').value) || 0
+        : Number(gstOption);
+
+    const gst = total * gstRate / 100;
+
+    document.getElementById('gstAmount').textContent = gst.toFixed(2);
+    document.getElementById('finalAmount').textContent = (total + gst).toFixed(2);
+}
+
+document.getElementById('projectType').addEventListener('change', function() {
+    document.getElementById('projectOtherBox').classList.toggle('d-none', this.value !== 'Others');
+});
+
+document.querySelectorAll('.product-check').forEach(input => {
+    input.addEventListener('change', function() {
+        const filtersSelected = [...document.querySelectorAll('.product-check')]
+            .some(item => item.value === 'Filters' && item.checked);
+
+        document.getElementById('filterTypesBox').classList.toggle('d-none', !filtersSelected);
+    });
+});
+
+document.querySelectorAll('.filter-check').forEach(input => {
+    input.addEventListener('change', function() {
+        const otherSelected = [...document.querySelectorAll('.filter-check')]
+            .some(item => item.value === 'Others' && item.checked);
+
+        document.getElementById('filterOtherBox').classList.toggle('d-none', !otherSelected);
+    });
+});
+
+document.getElementById('gstPercent').addEventListener('change', function() {
+    document.getElementById('customGstBox').classList.toggle('d-none', this.value !== 'other');
+    updateRevenue();
+});
+
+document.getElementById('customGst').addEventListener('input', updateRevenue);
+
+addUnitRow();
+addCostingRow();
+addRevenueRow();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ url_for('static', filename='js/mevachi-ui.js') }}"></script>
+
+</body>
+</html>

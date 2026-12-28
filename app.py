@@ -1,4 +1,5 @@
-﻿from flask import Flask, flash, render_template, request, redirect, url_for, session, send_file, jsonify
+from flask import Flask, flash, render_template, request, redirect, url_for, session, send_file, jsonify, abort
+from flask_login import login_required, current_user
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timedelta, date, UTC
 import os
@@ -155,6 +156,30 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
 
+def normalize_discard_reason(reason):
+
+    reason = (reason or '').strip()
+
+    allowed_reasons = {
+        'Price Issue',
+        'Purchased from Somewhere Else',
+        'Not Planning to Buy Right Now',
+        'Declined by MeVaChi',
+        'None'
+    }
+
+    if reason in allowed_reasons:
+        return reason
+
+    if reason.startswith('Others:'):
+
+        other_text = reason[len('Others:'):].strip()
+
+        if other_text:
+            return f'Others: {other_text}'
+
+    raise ValueError('Please select a valid discard reason.')
+
 def archive_record(
     source_module,
     source_record_id,
@@ -183,14 +208,15 @@ def archive_record(
     if archive_type not in allowed_archive_types:
         raise ValueError("Invalid archive type.")
 
-    discard_reason = (
-        discard_reason.strip()
-        if discard_reason
-        else None
-    )
+    if archive_type == 'DISCARDED':
 
-    if archive_type == 'DISCARDED' and not discard_reason:
-        raise ValueError("Discard reason is required.")
+        discard_reason = normalize_discard_reason(
+            discard_reason
+        )
+
+    else:
+
+        discard_reason = None
 
     if archive_type in (
         'NEVER_PICKS',
@@ -1961,7 +1987,10 @@ class Lead(db.Model):
     __tablename__ = 'leads'
 
     lead_id = db.Column(db.Integer, primary_key=True)
-
+    company_name = db.Column(
+        db.String(100),
+        nullable=True
+    )
     name = db.Column(db.String(100))
 
     reference = db.Column(db.String(200))
@@ -2538,7 +2567,10 @@ class Proposal(db.Model):
     __tablename__ = 'proposals'
 
     proposal_id = db.Column(db.Integer, primary_key=True)
-
+    company_name = db.Column(
+        db.String(100),
+        nullable=True
+    )
     reference_no = db.Column(db.String(50))
 
     name = db.Column(db.String(100))
@@ -3079,6 +3111,173 @@ class InvoiceFile(db.Model):
         db.String(500)
     )
 
+class MolecularFilterProject(db.Model):
+
+    __tablename__ = 'molecular_filter_projects'
+
+    project_id = db.Column(db.Integer, primary_key=True)
+
+    project_type = db.Column(db.String(100), nullable=False)
+    project_type_other = db.Column(db.String(200), nullable=True)
+
+    client_name = db.Column(db.String(200), nullable=True)
+    client_address = db.Column(db.Text, nullable=True)
+    concerned_person = db.Column(db.String(200), nullable=True)
+    department = db.Column(db.String(200), nullable=True)
+
+    total_units = db.Column(db.Integer, nullable=False, default=0)
+
+    gst_percent = db.Column(db.Numeric(6, 2), nullable=False, default=0)
+    total_amount = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    gst_amount = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    final_amount = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+
+    record_owner = db.Column(db.String(100), nullable=False, index=True)
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+    units = db.relationship(
+        'MolecularFilterUnit',
+        backref='project',
+        cascade='all, delete-orphan'
+    )
+
+    products = db.relationship(
+        'MolecularFilterProduct',
+        backref='project',
+        cascade='all, delete-orphan'
+    )
+
+    filter_types = db.relationship(
+        'MolecularFilterType',
+        backref='project',
+        cascade='all, delete-orphan'
+    )
+
+    costing = db.relationship(
+        'MolecularFilterCosting',
+        backref='project',
+        cascade='all, delete-orphan'
+    )
+
+    revenue_items = db.relationship(
+        'MolecularFilterRevenue',
+        backref='project',
+        cascade='all, delete-orphan'
+    )
+
+    documents = db.relationship(
+        'MolecularFilterProjectFile',
+        backref='project',
+        cascade='all, delete-orphan'
+    )
+
+class MolecularFilterProjectFile(db.Model):
+    __tablename__ = 'molecular_filter_project_files'
+
+    file_id = db.Column(db.Integer, primary_key=True)
+
+    project_id = db.Column(
+        db.Integer,
+        db.ForeignKey('molecular_filter_projects.project_id'),
+        nullable=False
+    )
+
+    file_name = db.Column(db.String(500))
+    file_path = db.Column(db.String(500))
+    file_type = db.Column(db.String(500))
+
+class MolecularFilterUnit(db.Model):
+
+    __tablename__ = 'molecular_filter_units'
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    project_id = db.Column(
+        db.Integer,
+        db.ForeignKey('molecular_filter_projects.project_id'),
+        nullable=False
+    )
+
+    unit_type = db.Column(db.String(100), nullable=False)
+    custom_unit_type = db.Column(db.String(200), nullable=True)
+    quantity = db.Column(db.Integer, nullable=False, default=0)
+
+
+class MolecularFilterProduct(db.Model):
+
+    __tablename__ = 'molecular_filter_products'
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    project_id = db.Column(
+        db.Integer,
+        db.ForeignKey('molecular_filter_projects.project_id'),
+        nullable=False
+    )
+
+    product_name = db.Column(db.String(100), nullable=False)
+
+
+class MolecularFilterType(db.Model):
+
+    __tablename__ = 'molecular_filter_types'
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    project_id = db.Column(
+        db.Integer,
+        db.ForeignKey('molecular_filter_projects.project_id'),
+        nullable=False
+    )
+
+    filter_type = db.Column(db.String(100), nullable=False)
+    custom_filter_type = db.Column(db.String(200), nullable=True)
+
+
+class MolecularFilterCosting(db.Model):
+
+    __tablename__ = 'molecular_filter_costing'
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    project_id = db.Column(
+        db.Integer,
+        db.ForeignKey('molecular_filter_projects.project_id'),
+        nullable=False
+    )
+
+    filter_type = db.Column(db.String(100), nullable=True)
+    filter_size = db.Column(db.String(100), nullable=True)
+
+    cost_per_filter = db.Column(db.Numeric(12, 2), nullable=True)
+    cost_of_testing = db.Column(db.Numeric(12, 2), nullable=True)
+
+
+class MolecularFilterRevenue(db.Model):
+
+    __tablename__ = 'molecular_filter_revenue'
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    project_id = db.Column(
+        db.Integer,
+        db.ForeignKey('molecular_filter_projects.project_id'),
+        nullable=False
+    )
+
+    item_name = db.Column(db.String(200), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False, default=0)
+
+    price_per_item = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    amount = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+
 class Installation(db.Model):
 
     __tablename__ = 'installation'
@@ -3227,7 +3426,10 @@ class Client(db.Model):
     __tablename__ = 'client'
 
     client_id = db.Column(db.Integer, primary_key=True)
-
+    company_name = db.Column(
+        db.String(100),
+        nullable=True
+    )
     client_name = db.Column(db.String(100))
 
     monitor_present = db.Column(db.String(20))
@@ -3896,6 +4098,110 @@ class WhatsAppConversationEvent(db.Model):
         nullable=False,
         default=datetime.utcnow,
         index=True
+    )
+
+class WhatsAppSupportTicket(db.Model):
+
+    __tablename__ = "whatsapp_support_tickets"
+
+    ticket_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    ticket_number = db.Column(
+        db.String(30),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey("whatsapp_conversations.conversation_id"),
+        nullable=False,
+        index=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=True
+    )
+
+    lead_id = db.Column(
+        db.Integer,
+        db.ForeignKey("leads.lead_id"),
+        nullable=True
+    )
+
+    customer_name = db.Column(
+        db.String(200),
+        nullable=True
+    )
+
+    phone_e164 = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    category = db.Column(
+        db.String(50),
+        nullable=False,
+        default="OTHER"
+    )
+
+    subject = db.Column(
+        db.String(255),
+        nullable=False
+    )
+
+    description = db.Column(
+        db.Text,
+        nullable=False
+    )
+
+    priority = db.Column(
+        db.String(20),
+        nullable=False,
+        default="MEDIUM"
+    )
+
+    assigned_to = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True,
+        index=True
+    )
+
+    status = db.Column(
+        db.String(30),
+        nullable=False,
+        default="OPEN",
+        index=True
+    )
+
+    resolution_notes = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+    resolved_at = db.Column(
+        db.DateTime,
+        nullable=True
     )
 
 class WhatsAppContactNumber(db.Model):
@@ -4608,6 +4914,49 @@ def dashboard():
         )
 
     )
+    # ==========================================
+    # MONTHLY INSTALLED UNITS TREND
+    # ==========================================
+
+    installed_year = request.args.get(
+        'installed_year',
+        current_year,
+        type=int
+    )
+
+    installed_data = []
+
+    if session.get('role') in ['ADMIN', 'COMMERCIALS']:
+
+        installed_data = (
+            db.session.query(
+                extract('month', Client.installation_date),
+                func.sum(Client.no_of_units_installed)
+            )
+            .filter(
+                Client.installation_date.isnot(None),
+                extract('year', Client.installation_date) == installed_year
+            )
+            .group_by(
+                extract('month', Client.installation_date)
+            )
+            .order_by(
+                extract('month', Client.installation_date)
+            )
+            .all()
+        )
+
+    installed_dict = {
+        int(month): int(total or 0)
+        for month, total in installed_data
+    }
+
+    installed_months = MONTH_NAMES
+
+    installed_values = [
+        installed_dict.get(i, 0)
+        for i in range(1, 13)
+    ]
 
 # ==========================================
 # FILTER REPLACEMENT TREND
@@ -4852,6 +5201,9 @@ def dashboard():
         months=months,
         available_years=available_years,
         selected_year=selected_year,
+        installed_year=installed_year,
+        installed_months=installed_months,
+        installed_values=installed_values,
         filter_months=filter_months,
         filter_values=filter_values,
         filter_clean_months=filter_clean_months,
@@ -4910,6 +5262,281 @@ def dashboard():
 
     return response
 
+@app.route('/whatsapp-support-tickets')
+def whatsapp_support_tickets():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    search = request.args.get('search', '').strip()
+
+    query = WhatsAppSupportTicket.query
+
+    if search:
+        query = query.filter(
+            or_(
+                WhatsAppSupportTicket.ticket_number.ilike(f'%{search}%'),
+                WhatsAppSupportTicket.customer_name.ilike(f'%{search}%'),
+                WhatsAppSupportTicket.phone_e164.ilike(f'%{search}%'),
+                WhatsAppSupportTicket.category.ilike(f'%{search}%'),
+                WhatsAppSupportTicket.subject.ilike(f'%{search}%'),
+                WhatsAppSupportTicket.status.ilike(f'%{search}%')
+            )
+        )
+
+    tickets = query.order_by(
+        WhatsAppSupportTicket.created_at.desc()
+    ).all()
+
+    employees = {
+        employee.user_id: employee.full_name
+        for employee in User.query.filter_by(is_active='YES').all()
+    }
+
+    return render_template(
+        'whatsapp_support_tickets.html',
+        tickets=tickets,
+        employees=employees,
+        search=search
+    )
+@app.route(
+    '/whatsapp-support-tickets/<int:ticket_id>',
+    methods=['GET', 'POST']
+)
+def view_whatsapp_support_ticket(ticket_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    ticket = WhatsAppSupportTicket.query.get_or_404(ticket_id)
+    ticket_events = WhatsAppConversationEvent.query.filter(
+        WhatsAppConversationEvent.conversation_id == ticket.conversation_id,
+        WhatsAppConversationEvent.event_type.in_([
+            'TICKET_CREATED',
+            'TICKET_STATUS_CHANGED',
+            'TICKET_ASSIGNED',
+            'TICKET_PRIORITY_CHANGED'
+        ])
+    ).order_by(
+        WhatsAppConversationEvent.created_at.desc()
+    ).all()
+    employees = User.query.filter_by(
+        is_active='YES'
+    ).order_by(User.full_name).all()
+
+    if request.method == 'POST':
+
+        if not validate_csrf_token():
+            flash('Security validation failed. Please try again.')
+            return redirect(url_for(
+                'view_whatsapp_support_ticket',
+                ticket_id=ticket_id
+            ))
+
+        allowed_statuses = {
+            'OPEN', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'
+        }
+
+        allowed_priorities = {
+            'LOW', 'MEDIUM', 'HIGH', 'URGENT'
+        }
+
+        new_status = request.form.get('status', '').upper()
+        new_priority = request.form.get('priority', '').upper()
+        employee_id = request.form.get('assigned_to', type=int)
+        resolution_notes = request.form.get(
+            'resolution_notes', ''
+        ).strip()
+
+        if new_status not in allowed_statuses:
+            flash('Invalid ticket status.')
+            return redirect(url_for(
+                'view_whatsapp_support_ticket',
+                ticket_id=ticket_id
+            ))
+
+        if new_priority not in allowed_priorities:
+            flash('Invalid ticket priority.')
+            return redirect(url_for(
+                'view_whatsapp_support_ticket',
+                ticket_id=ticket_id
+            ))
+
+        employee = None
+
+        if employee_id:
+            employee = User.query.filter_by(
+                user_id=employee_id,
+                is_active='YES'
+            ).first()
+
+            if not employee:
+                flash('Selected employee is invalid.')
+                return redirect(url_for(
+                    'view_whatsapp_support_ticket',
+                    ticket_id=ticket_id
+                ))
+        old_status = ticket.status
+        old_assigned_to = ticket.assigned_to
+        old_priority = ticket.priority
+        ticket.status = new_status
+        ticket.priority = new_priority
+        ticket.assigned_to = employee_id or None
+        ticket.resolution_notes = resolution_notes or None
+        if old_status != new_status:
+            db.session.add(WhatsAppConversationEvent(
+                conversation_id=ticket.conversation_id,
+                event_type='TICKET_STATUS_CHANGED',
+                performed_by=session.get('user_id'),
+                old_value=old_status,
+                new_value=new_status,
+                details=f'Ticket status changed from {old_status} to {new_status}.'
+            ))
+
+        if old_assigned_to != ticket.assigned_to:
+            db.session.add(WhatsAppConversationEvent(
+                conversation_id=ticket.conversation_id,
+                event_type='TICKET_ASSIGNED',
+                performed_by=session.get('user_id'),
+                old_value=str(old_assigned_to) if old_assigned_to else None,
+                new_value=str(ticket.assigned_to) if ticket.assigned_to else None,
+                details='Ticket employee assignment updated.'
+            ))
+
+        if old_priority != new_priority:
+            db.session.add(WhatsAppConversationEvent(
+                conversation_id=ticket.conversation_id,
+                event_type='TICKET_PRIORITY_CHANGED',
+                performed_by=session.get('user_id'),
+                old_value=old_priority,
+                new_value=new_priority,
+                details=f'Ticket priority changed from {old_priority} to {new_priority}.'
+            ))
+        if new_status == 'RESOLVED':
+            ticket.resolved_at = datetime.utcnow()
+        elif ticket.status != 'RESOLVED':
+            ticket.resolved_at = None
+
+        if new_status == 'ASSIGNED' and not employee_id:
+            flash('Please select an employee before assigning the ticket.')
+            return redirect(url_for(
+                'view_whatsapp_support_ticket',
+                ticket_id=ticket_id
+            ))
+
+        try:
+            db.session.commit()
+            if old_status != new_status and new_status in {
+                'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'
+            }:
+
+                status_messages = {
+                    'ASSIGNED': (
+                        f"Your MeVaChi support ticket {ticket.ticket_number} "
+                        "has been assigned to our team."
+                    ),
+                    'IN_PROGRESS': (
+                        f"Our team is working on your support ticket "
+                        f"{ticket.ticket_number}."
+                    ),
+                    'RESOLVED': (
+                        f"Your MeVaChi support ticket {ticket.ticket_number} "
+                        "has been resolved. Thank you for your patience."
+                    ),
+                    'CLOSED': (
+                        f"Your MeVaChi support ticket {ticket.ticket_number} "
+                        "has been closed."
+                    )
+                }
+
+                notification_message = status_messages[new_status]
+                if whatsapp_outbound_enabled():
+
+                    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                    if all([access_token, phone_number_id, api_version]):
+
+                        recipient = ''.join(
+                            ch for ch in ticket.phone_e164
+                            if ch.isdigit()
+                        )
+
+                        try:
+                            response = requests.post(
+                                f'https://graph.facebook.com/'
+                                f'{api_version}/{phone_number_id}/messages',
+                                headers={
+                                    'Authorization': f'Bearer {access_token}',
+                                    'Content-Type': 'application/json'
+                                },
+                                json={
+                                    'messaging_product': 'whatsapp',
+                                    'recipient_type': 'individual',
+                                    'to': recipient,
+                                    'type': 'text',
+                                    'text': {
+                                        'preview_url': False,
+                                        'body': notification_message
+                                    }
+                                },
+                                timeout=20
+                            )
+
+                            response_data = response.json()
+
+                            if response.ok:
+                                outgoing_wa_id = (
+                                    response_data.get('messages', [{}])[0].get('id')
+                                )
+
+                                if outgoing_wa_id:
+                                    db.session.add(WhatsAppMessage(
+                                        conversation_id=ticket.conversation_id,
+                                        wa_message_id=outgoing_wa_id,
+                                        direction='OUTGOING',
+                                        sender_type='AI',
+                                        message_type='TEXT',
+                                        body=notification_message,
+                                        source='WHATSAPP_AI',
+                                        delivery_status='SENT',
+                                        sent_at=datetime.utcnow()
+                                    ))
+                                    db.session.commit()
+                            else:
+                                app.logger.error(
+                                    'Ticket status notification failed: %s',
+                                    response_data
+                                )
+
+                        except requests.RequestException:
+                            app.logger.exception(
+                                'Ticket status notification API error.'
+                            )
+            flash('Support ticket updated successfully.')
+        except Exception:
+            db.session.rollback()
+            app.logger.exception('Support ticket update failed.')
+            flash('Could not update support ticket.')
+
+        return redirect(url_for(
+            'view_whatsapp_support_ticket',
+            ticket_id=ticket_id
+        ))
+
+    return render_template(
+        'whatsapp_support_ticket_details.html',
+        ticket=ticket,
+        employees=employees,
+        ticket_events=ticket_events
+    )
 @app.route('/whatsapp')
 def whatsapp_inbox():
 
@@ -5701,6 +6328,9 @@ def whatsapp_webhook_receive():
 
         ai_reply_jobs = []
         feedback_reply_jobs = []
+        menu_jobs = []
+        menu_selection_jobs = []
+        ticket_ack_jobs = []
 
         for entry in payload.get('entry', []):
             for change in entry.get('changes', []):
@@ -5771,9 +6401,31 @@ def whatsapp_webhook_receive():
 
                     conversation = WhatsAppConversation.query.filter_by(
                         phone_e164=phone
+                    ).order_by(
+                        WhatsAppConversation.created_at.desc()
                     ).first()
 
+                    is_new_conversation = False
+
+                    if conversation:
+                        last_activity = (
+                            conversation.last_message_at
+                            or conversation.created_at
+                        )
+
+                        if (
+                            conversation.status == 'CLOSED'
+                            or (
+                                last_activity
+                                and datetime.utcnow() - last_activity
+                                >= timedelta(hours=24)
+                            )
+                        ):
+                            conversation = None
+                            is_new_conversation = True
+
                     if not conversation:
+                        is_new_conversation = True
                         clients = [
                             {
                                 "client_id": row.client_id,
@@ -5904,6 +6556,7 @@ def whatsapp_webhook_receive():
                     message_type = incoming.get('type', 'UNKNOWN').upper()
                     body = None
                     media_id = None
+                    interactive_reply_id = None
                     media_mime_type = None
                     media_filename = None
 
@@ -5930,6 +6583,8 @@ def whatsapp_webhook_receive():
                             or {}
                         )
                         body = reply.get('title')
+                        interactive_reply_id = reply.get('id')
+                        interactive_reply_id = reply.get('id')
 
                     elif message_type == 'LOCATION':
                         location = incoming.get('location', {})
@@ -5958,8 +6613,71 @@ def whatsapp_webhook_receive():
                     db.session.add(message)
                     db.session.flush()
                     conversation.last_message_at = datetime.utcnow()
-                    feedback_reply_handled = False
 
+                    if is_new_conversation:
+                        menu_jobs.append(conversation.conversation_id)
+
+                    if interactive_reply_id:
+                        menu_selection_jobs.append((
+                            conversation.conversation_id,
+                            interactive_reply_id
+                        ))
+
+                    feedback_reply_handled = False
+                    ticket_intake_handled = False
+
+                    if message_type == 'TEXT' and body:
+
+                        pending_ticket_intake = WhatsAppConversationEvent.query.filter_by(
+                            conversation_id=conversation.conversation_id,
+                            event_type='TICKET_INTAKE_STARTED',
+                            new_value='WAITING_FOR_DESCRIPTION'
+                        ).order_by(
+                            WhatsAppConversationEvent.created_at.desc()
+                        ).first()
+
+                        if pending_ticket_intake:
+
+                            ticket_description = body.strip()
+
+                            if ticket_description:
+
+                                ticket = WhatsAppSupportTicket(
+                                    ticket_number='PENDING',
+                                    conversation_id=conversation.conversation_id,
+                                    client_id=conversation.client_id,
+                                    lead_id=conversation.lead_id,
+                                    customer_name=conversation.display_name,
+                                    phone_e164=conversation.phone_e164,
+                                    category='OTHER',
+                                    subject=ticket_description[:255],
+                                    description=ticket_description,
+                                    priority='MEDIUM',
+                                    status='OPEN'
+                                )
+
+                                db.session.add(ticket)
+                                db.session.flush()
+
+                                ticket.ticket_number = (
+                                    f"WST-{datetime.utcnow():%Y%m%d}-"
+                                    f"{ticket.ticket_id:06d}"
+                                )
+
+                                pending_ticket_intake.new_value = 'COMPLETED'
+                                conversation.handling_mode = 'HUMAN'
+                                ticket_intake_handled = True
+                                ticket_ack_jobs.append((
+                                    conversation.conversation_id,
+                                    ticket.ticket_number
+                                ))
+                                db.session.add(WhatsAppConversationEvent(
+                                    conversation_id=conversation.conversation_id,
+                                    event_type='TICKET_CREATED',
+                                    old_value='WAITING_FOR_DESCRIPTION',
+                                    new_value='COMPLETED',
+                                    details=f'Support ticket created: {ticket.ticket_number}'
+                                ))
                     if message_type == 'TEXT' and body:
                         active_feedback = WhatsAppFeedback.query.filter(
                             WhatsAppFeedback.conversation_id == conversation.conversation_id,
@@ -6111,6 +6829,7 @@ def whatsapp_webhook_receive():
                     if (
                         not feedback_reply_handled
                         and not appointment_reply_handled
+                        and not ticket_intake_handled
                         and conversation.handling_mode == 'AI'
                         and message_type == 'TEXT'
                         and body
@@ -6122,7 +6841,270 @@ def whatsapp_webhook_receive():
                         ))
 
         db.session.commit()
+        # Send main menu for fresh WhatsApp conversations.
+        for conversation_id in menu_jobs:
 
+            if not whatsapp_outbound_enabled():
+                break
+
+            try:
+                access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                if not all([access_token, phone_number_id, api_version]):
+                    app.logger.warning(
+                        'Main menu skipped: WhatsApp credentials are missing.'
+                    )
+                    continue
+
+                menu_conversation = db.session.get(
+                    WhatsAppConversation,
+                    conversation_id
+                )
+
+                if not menu_conversation:
+                    continue
+
+                recipient = ''.join(
+                    ch for ch in (menu_conversation.phone_e164 or '')
+                    if ch.isdigit()
+                )
+
+                if not recipient:
+                    continue
+
+                menu_payload = {
+                    'messaging_product': 'whatsapp',
+                    'recipient_type': 'individual',
+                    'to': recipient,
+                    'type': 'interactive',
+                    'interactive': {
+                        'type': 'list',
+                        'header': {
+                            'type': 'text',
+                            'text': 'Welcome to MeVaChi'
+                        },
+                        'body': {
+                            'text': 'How can we help you today? Please select an option.'
+                        },
+                        'action': {
+                            'button': 'View Options',
+                            'sections': [
+                                {
+                                    'title': 'Main Menu',
+                                    'rows': [
+                                        {
+                                            'id': 'SERVICE_CMC',
+                                            'title': 'Service / CMC'
+                                        },
+                                        {
+                                            'id': 'PRODUCT_ENQUIRY',
+                                            'title': 'Product Enquiry'
+                                        },
+                                        {
+                                            'id': 'RAISE_TICKET',
+                                            'title': 'Raise a Support Ticket'
+                                        },
+                                        {
+                                            'id': 'HUMAN_REQUEST',
+                                            'title': 'Talk to an Employee'
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+
+                response = requests.post(
+                    f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                    headers={
+                        'Authorization': f'Bearer {access_token}',
+                        'Content-Type': 'application/json'
+                    },
+                    json=menu_payload,
+                    timeout=20
+                )
+
+                response.raise_for_status()
+                response_data = response.json()
+
+                outgoing_wa_id = (
+                    response_data.get('messages', [{}])[0].get('id')
+                )
+
+                if outgoing_wa_id:
+                    db.session.add(WhatsAppMessage(
+                        conversation_id=conversation_id,
+                        wa_message_id=outgoing_wa_id,
+                        direction='OUTGOING',
+                        sender_type='AI',
+                        message_type='INTERACTIVE',
+                        body='Welcome to MeVaChi - Main Menu',
+                        source='WHATSAPP_MENU',
+                        delivery_status='SENT',
+                        sent_at=datetime.utcnow()
+                    ))
+
+                    menu_conversation.last_message_at = datetime.utcnow()
+                    db.session.commit()
+
+            except Exception:
+                db.session.rollback()
+                app.logger.exception(
+                    'WhatsApp main menu sending failed for conversation %s',
+                    conversation_id
+                )
+        # Process main menu selections.
+        for conversation_id, selected_option in menu_selection_jobs:
+
+            if selected_option == 'RAISE_TICKET':
+
+                db.session.add(WhatsAppConversationEvent(
+                    conversation_id=conversation_id,
+                    event_type='TICKET_INTAKE_STARTED',
+                    old_value=None,
+                    new_value='WAITING_FOR_DESCRIPTION',
+                    details='Customer selected Raise a Support Ticket.'
+                ))
+
+                db.session.commit()
+
+                if not whatsapp_outbound_enabled():
+                    continue
+
+                try:
+                    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                    if not all([access_token, phone_number_id, api_version]):
+                        continue
+
+                    ticket_conversation = db.session.get(
+                        WhatsAppConversation,
+                        conversation_id
+                    )
+
+                    if not ticket_conversation:
+                        continue
+
+                    recipient = ''.join(
+                        ch for ch in (ticket_conversation.phone_e164 or '')
+                        if ch.isdigit()
+                    )
+
+                    response = requests.post(
+                        f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                        headers={
+                            'Authorization': f'Bearer {access_token}',
+                            'Content-Type': 'application/json'
+                        },
+                        json={
+                            'messaging_product': 'whatsapp',
+                            'to': recipient,
+                            'type': 'text',
+                            'text': {
+                                'preview_url': False,
+                                'body': (
+                                    'Please describe the issue you are facing. '
+                                    'Our team will register a support ticket '
+                                    'and get back to you.'
+                                )
+                            }
+                        },
+                        timeout=20
+                    )
+
+                    response.raise_for_status()
+
+                except Exception:
+                    db.session.rollback()
+                    app.logger.exception(
+                        'Support ticket intake prompt failed.'
+                    )
+        # Send support ticket registration acknowledgements.
+        for conversation_id, ticket_number in ticket_ack_jobs:
+
+            if not whatsapp_outbound_enabled():
+                break
+
+            try:
+                access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                if not all([access_token, phone_number_id, api_version]):
+                    continue
+
+                ticket_conversation = db.session.get(
+                    WhatsAppConversation,
+                    conversation_id
+                )
+
+                if not ticket_conversation:
+                    continue
+
+                recipient = ''.join(
+                    ch for ch in (ticket_conversation.phone_e164 or '')
+                    if ch.isdigit()
+                )
+
+                acknowledgement = (
+                    f"Thank you for contacting MeVaChi. "
+                    f"Your support ticket {ticket_number} "
+                    f"has been registered successfully. "
+                    f"Our team will review your concern and get back to you."
+                )
+
+                response = requests.post(
+                    f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                    headers={
+                        'Authorization': f'Bearer {access_token}',
+                        'Content-Type': 'application/json'
+                    },
+                    json={
+                        'messaging_product': 'whatsapp',
+                        'recipient_type': 'individual',
+                        'to': recipient,
+                        'type': 'text',
+                        'text': {
+                            'preview_url': False,
+                            'body': acknowledgement
+                        }
+                    },
+                    timeout=20
+                )
+
+                response.raise_for_status()
+                response_data = response.json()
+
+                outgoing_wa_id = (
+                    response_data.get('messages', [{}])[0].get('id')
+                )
+
+                if outgoing_wa_id:
+                    db.session.add(WhatsAppMessage(
+                        conversation_id=conversation_id,
+                        wa_message_id=outgoing_wa_id,
+                        direction='OUTGOING',
+                        sender_type='AI',
+                        message_type='TEXT',
+                        body=acknowledgement,
+                        source='WHATSAPP_AI',
+                        delivery_status='SENT',
+                        sent_at=datetime.utcnow()
+                    ))
+                    ticket_conversation.last_message_at = datetime.utcnow()
+                    db.session.commit()
+
+            except Exception:
+                db.session.rollback()
+                app.logger.exception(
+                    'Support ticket acknowledgement failed for conversation %s',
+                    conversation_id
+                )
         # Send feedback responses after incoming messages
         # and feedback updates have been committed.
         for conversation_id, feedback_response in feedback_reply_jobs:
@@ -6230,7 +7212,118 @@ def whatsapp_webhook_receive():
 
                 intent = classify_customer_intent(customer_text)
                 target_employee = None
+                if intent == 'SUPPORT_TICKET':
+                    ticket_description = (customer_text or '').strip()
 
+                    if not ticket_description:
+                        continue
+
+                    ticket = WhatsAppSupportTicket(
+                        ticket_number='PENDING',
+                        conversation_id=conversation_id,
+                        client_id=conversation.client_id,
+                        lead_id=conversation.lead_id,
+                        customer_name=conversation.display_name,
+                        phone_e164=conversation.phone_e164,
+                        category='OTHER',
+                        subject=ticket_description[:255],
+                        description=ticket_description,
+                        priority='MEDIUM',
+                        status='OPEN'
+                    )
+
+                    db.session.add(ticket)
+                    db.session.flush()
+
+                    ticket.ticket_number = (
+                        f"WST-{datetime.utcnow():%Y%m%d}-"
+                        f"{ticket.ticket_id:06d}"
+                    )
+
+                    conversation.handling_mode = 'HUMAN'
+
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='TICKET_CREATED',
+                        old_value='AI',
+                        new_value='HUMAN',
+                        details=f'Support ticket created: {ticket.ticket_number}'
+                    ))
+
+                    db.session.commit()
+                    if whatsapp_outbound_enabled():
+                        access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                        phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                        api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                        if all([access_token, phone_number_id, api_version]):
+                            recipient = ''.join(
+                                ch for ch in conversation.phone_e164
+                                if ch.isdigit()
+                            )
+
+                            acknowledgement = (
+                                f"Thank you for contacting MeVaChi. "
+                                f"Your support ticket {ticket.ticket_number} "
+                                f"has been registered successfully. "
+                                f"Our team will review your concern and "
+                                f"get back to you."
+                            )
+
+                            try:
+                                response = requests.post(
+                                    f'https://graph.facebook.com/'
+                                    f'{api_version}/{phone_number_id}/messages',
+                                    headers={
+                                        'Authorization': f'Bearer {access_token}',
+                                        'Content-Type': 'application/json'
+                                    },
+                                    json={
+                                        'messaging_product': 'whatsapp',
+                                        'recipient_type': 'individual',
+                                        'to': recipient,
+                                        'type': 'text',
+                                        'text': {
+                                            'preview_url': False,
+                                            'body': acknowledgement
+                                        }
+                                    },
+                                    timeout=20
+                                )
+
+                                response_data = response.json()
+
+                                if response.ok:
+                                    outgoing_wa_id = (
+                                        response_data.get('messages', [{}])[0].get('id')
+                                    )
+
+                                    if outgoing_wa_id:
+                                        db.session.add(WhatsAppMessage(
+                                            conversation_id=conversation_id,
+                                            wa_message_id=outgoing_wa_id,
+                                            direction='OUTGOING',
+                                            sender_type='AI',
+                                            message_type='TEXT',
+                                            body=acknowledgement,
+                                            source='WHATSAPP_AI',
+                                            delivery_status='SENT',
+                                            sent_at=datetime.utcnow()
+                                        ))
+                                        conversation.last_message_at = datetime.utcnow()
+                                        db.session.commit()
+                                else:
+                                    app.logger.error(
+                                        'Ticket acknowledgement failed: %s',
+                                        response_data
+                                    )
+
+                            except requests.RequestException:
+                                app.logger.exception(
+                                    'Ticket acknowledgement API connection error.'
+                                )
+
+                    continue
                 if intent == 'SERVICE_CMC':
                     target_employee = User.query.filter(
                         User.full_name.ilike('%Gungun%'),
@@ -6300,6 +7393,19 @@ def whatsapp_webhook_receive():
                         'No active routing employee found for %s',
                         intent
                     )
+
+                    conversation.handling_mode = 'HUMAN'
+
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='ROUTING_FAILED',
+                        old_value='AI',
+                        new_value='HUMAN',
+                        details=f'No active employee available for {intent}.'
+                    ))
+
+                    db.session.commit()
+                    continue
 
                 if not whatsapp_outbound_enabled():
                     continue
@@ -7408,6 +8514,33 @@ def installed():
         records=records
     )
 
+@app.route('/archived')
+def archived():
+
+    if not has_access(
+        'ADMIN',
+        'COMMERCIALS',
+        'SALES'
+    ):
+        return redirect(url_for('dashboard'))
+
+    return render_template(
+        'archived.html'
+    )
+
+@app.route('/whatsapp-automation')
+def whatsapp_automation():
+
+    if not has_access(
+        'ADMIN',
+        'COMMERCIALS',
+        'SALES'
+    ):
+        return redirect(url_for('dashboard'))
+
+    return render_template(
+        'whatsapp_automation.html'
+    )
 @app.route(
     '/archive-record/<source_module>/<int:record_id>',
     methods=['POST']
@@ -7440,14 +8573,6 @@ def archive_record_action(source_module, record_id):
         ''
     ).strip()
 
-    if archive_type == 'DISCARDED' and not discard_reason:
-        flash(
-            'Please provide a reason for discarding this record.',
-            'danger'
-        )
-        return redirect(
-            request.referrer or url_for('dashboard')
-        )
 
     models = {
         'LEAD': Lead,
@@ -7619,7 +8744,7 @@ def create_proposal_from_lead(lead, form_data):
         reference_no=None,
 
         name=lead.name,
-
+        company_name=lead.company_name,
         phone_no_client=lead.phone,
 
         source=lead.reference,
@@ -7676,6 +8801,7 @@ def add_lead():
 
     if request.method == 'POST':
         name = request.form['name']
+        company_name = request.form.get('company_name') or None
         reference = request.form['reference']
         location = request.form['location']
         phone = request.form['phone']
@@ -7714,6 +8840,7 @@ def add_lead():
 
         lead = Lead(
             name=name,
+            company_name=company_name,
             reference=reference,
             location=location,
             phone=phone,
@@ -7775,13 +8902,6 @@ def add_lead():
                 ''
             ).strip()
 
-            if (
-                selected_status in ('Not Interested', 'Discarded')
-                and not discard_reason
-            ):
-                raise ValueError(
-                    'Discard reason is required.'
-                )
             if selected_status in (
                 'Proposal Sent',
                 'Advance Received'
@@ -8100,7 +9220,9 @@ def edit_lead(lead_id):
         lead.name = request.form.get(
             'name'
         )
-
+        lead.company_name = request.form.get(
+            'company_name'
+        ) or None
         lead.reference = request.form.get(
             'reference'
         )
@@ -8185,13 +9307,6 @@ def edit_lead(lead_id):
                 ''
             ).strip()
 
-            if (
-                selected_status in ('Not Interested', 'Discarded')
-                and not discard_reason
-            ):
-                raise ValueError(
-                    'Discard reason is required.'
-                )
             if (
                 selected_status in (
                     'Proposal Sent',
@@ -12542,7 +13657,7 @@ def add_proposal():
         reference_no = request.form.get('reference_no')
 
         name = request.form.get('name')
-
+        company_name = request.form.get('company_name') or None
         phone_no_client = request.form.get('phone_no_client')
 
         source = request.form.get('source')
@@ -12713,6 +13828,8 @@ def add_proposal():
             reference_no=reference_no,
 
             name=name,
+
+            company_name=company_name,
 
             phone_no_client=phone_no_client,
 
@@ -13519,6 +14636,9 @@ def edit_proposal(proposal_id):
         proposal.name = request.form.get(
             'name'
         )
+        proposal.company_name = request.form.get(
+            'company_name'
+        ) or None
         proposal.phone_no_client = request.form.get(
             'phone_no_client'
         )
@@ -16679,7 +17799,18 @@ def add_client():
             if request.form.get('invoice_id')
             else None
         )
+        company_name = (
+            request.form.get('company_name') or None
+        )
 
+        if not company_name and proposal_id:
+
+            selected_proposal = Proposal.query.get(
+                proposal_id
+            )
+
+            if selected_proposal:
+                company_name = selected_proposal.company_name
         installation_date = (
             datetime.strptime(
                 request.form.get(
@@ -16815,6 +17946,8 @@ def add_client():
             client_name=request.form.get(
                 'client_name'
             ),
+
+            company_name=company_name,
 
             monitor_present=request.form.get(
                 'monitor_present'
@@ -17279,7 +18412,9 @@ def edit_client(client_id):
         client.client_name=request.form.get(
             'client_name'
         )
-
+        client.company_name = request.form.get(
+            'company_name'
+        ) or None
         client.monitor_present=request.form.get(
             'monitor_present'
         )
@@ -19124,6 +20259,508 @@ def employee_invoices(
 
     )
 
+@app.route('/employee/<username>/molecular-filters')
+def employee_molecular_filters(username):
+    if session.get('role') not in ['ADMIN', 'COMMERCIALS', 'SALES']:
+        abort(403)
+
+    employee = User.query.filter_by(username=username, role='SALES').first_or_404()
+
+    if session.get('role') == 'SALES' and session.get('username') != username:
+        abort(403)
+
+    projects = MolecularFilterProject.query.filter_by(
+        record_owner=username
+    ).order_by(
+        MolecularFilterProject.created_at.desc()
+    ).all()
+
+    role = session.get('role')
+    can_add = role == 'SALES'
+    can_edit = role in ['SALES', 'ADMIN']
+    can_delete = role in ['SALES', 'ADMIN']
+
+    return render_template(
+        'employee_molecular_filters.html',
+        user=employee,
+        projects=projects,
+        can_add=can_add,
+        can_edit=can_edit,
+        can_delete=can_delete
+    )
+
+@app.route('/employee/<username>/molecular-filters/new', methods=['GET', 'POST'])
+def add_molecular_filter_project(username):
+    if session.get('role') != 'SALES' or session.get('username') != username:
+        abort(403)
+
+    employee = User.query.filter_by(username=username, role='SALES').first_or_404()
+
+    if request.method == 'POST':
+        try:
+            project_type = request.form.get('project_type')
+            project_type_other = request.form.get('project_type_other', '').strip()
+
+            if not project_type:
+                raise ValueError('Please select a project type.')
+
+            if project_type == 'Others' and not project_type_other:
+                raise ValueError('Please enter the project type.')
+
+            unit_types = request.form.getlist('unit_type[]')
+            unit_custom = request.form.getlist('unit_custom_type[]')
+            unit_quantities = request.form.getlist('unit_quantity[]')
+
+            product_names = request.form.getlist('product[]')
+            filter_types = request.form.getlist('filter_type[]')
+            filter_custom = request.form.getlist('filter_custom_type[]')
+
+            costing_filters = request.form.getlist('costing_filter_type[]')
+            costing_sizes = request.form.getlist('costing_filter_size[]')
+            costing_costs = request.form.getlist('costing_cost_per_filter[]')
+            costing_testing = request.form.getlist('costing_cost_of_testing[]')
+
+            revenue_names = request.form.getlist('revenue_item_name[]')
+            revenue_quantities = request.form.getlist('revenue_quantity[]')
+            revenue_prices = request.form.getlist('revenue_price_per_item[]')
+
+            units = []
+            total_units = 0
+
+            for i, unit_type in enumerate(unit_types):
+                quantity = int(unit_quantities[i] or 0)
+
+                if quantity < 0:
+                    raise ValueError('Unit quantity cannot be negative.')
+
+                custom_type = unit_custom[i].strip() if i < len(unit_custom) else ''
+
+                if unit_type == 'Other' and not custom_type:
+                    raise ValueError('Please enter the custom unit type.')
+
+                units.append((unit_type, custom_type, quantity))
+                total_units += quantity
+
+            gst_option = request.form.get('gst_percent', '0')
+            gst_percent = (
+                float(request.form.get('custom_gst_percent') or 0)
+                if gst_option == 'other'
+                else float(gst_option)
+            )
+
+            if gst_percent < 0 or gst_percent > 100:
+                raise ValueError('GST percentage must be between 0 and 100.')
+
+            revenue_items = []
+            total_amount = 0
+
+            for i, item_name in enumerate(revenue_names):
+                quantity = int(revenue_quantities[i] or 0)
+                price = float(revenue_prices[i] or 0)
+
+                if quantity < 0 or price < 0:
+                    raise ValueError('Revenue quantity and price cannot be negative.')
+
+                if item_name.strip():
+                    amount = quantity * price
+                    total_amount += amount
+                    revenue_items.append((item_name.strip(), quantity, price, amount))
+
+            gst_amount = total_amount * gst_percent / 100
+            final_amount = total_amount + gst_amount
+
+            project = MolecularFilterProject(
+                project_type=project_type,
+                project_type_other=project_type_other or None,
+                client_name=request.form.get('client_name', '').strip() or None,
+                client_address=request.form.get('client_address', '').strip() or None,
+                concerned_person=request.form.get('concerned_person', '').strip() or None,
+                department=request.form.get('department', '').strip() or None,
+                total_units=total_units,
+                gst_percent=gst_percent,
+                total_amount=total_amount,
+                gst_amount=gst_amount,
+                final_amount=final_amount,
+                record_owner=username
+            )
+
+            for unit_type, custom_type, quantity in units:
+                project.units.append(
+                    MolecularFilterUnit(
+                        unit_type=unit_type,
+                        custom_unit_type=custom_type or None,
+                        quantity=quantity
+                    )
+                )
+
+            for product in product_names:
+                project.products.append(
+                    MolecularFilterProduct(product_name=product)
+                )
+
+            for filter_type in filter_types:
+                project.filter_types.append(
+                    MolecularFilterType(
+                        filter_type=filter_type,
+                        custom_filter_type=(
+                            filter_custom[0].strip()
+                            if filter_type == 'Others' and filter_custom and filter_custom[0].strip()
+                            else None
+                        )
+                    )
+                )
+
+            for i, filter_type in enumerate(costing_filters):
+                project.costing.append(
+                    MolecularFilterCosting(
+                        filter_type=filter_type or None,
+                        filter_size=costing_sizes[i] if i < len(costing_sizes) else None,
+                        cost_per_filter=float(costing_costs[i] or 0) if i < len(costing_costs) else 0,
+                        cost_of_testing=float(costing_testing[i] or 0) if i < len(costing_testing) else 0
+                    )
+                )
+
+            for item_name, quantity, price, amount in revenue_items:
+                project.revenue_items.append(
+                    MolecularFilterRevenue(
+                        item_name=item_name,
+                        quantity=quantity,
+                        price_per_item=price,
+                        amount=amount
+                    )
+                )
+
+            db.session.add(project)
+            db.session.flush()
+
+            upload_folder = os.path.join(
+                app.config['UPLOAD_FOLDER'],
+                'molecular_filters',
+                str(project.project_id)
+            )
+            os.makedirs(upload_folder, exist_ok=True)
+
+            for file in request.files.getlist('project_documents'):
+                if file and file.filename:
+                    filename = secure_filename(file.filename)
+
+                    if not filename:
+                        continue
+
+                    relative_path = os.path.join(
+                        'molecular_filters',
+                        str(project.project_id),
+                        filename
+                    )
+
+                    file.save(
+                        os.path.join(
+                            app.config['UPLOAD_FOLDER'],
+                            relative_path
+                        )
+                    )
+
+                    project.documents.append(
+                        MolecularFilterProjectFile(
+                            file_name=filename,
+                            file_path=relative_path,
+                            file_type=file.content_type
+                        )
+                    )
+
+            db.session.commit()
+
+            flash('Molecular Filter project added successfully.', 'success')
+            return redirect(url_for('employee_molecular_filters', username=username))
+
+        except (ValueError, TypeError, IndexError) as e:
+            db.session.rollback()
+            flash(str(e), 'danger')
+
+    return render_template(
+        'add_molecular_filter_project.html',
+        user=employee
+    )
+
+@app.route('/molecular-filters/<int:project_id>')
+def view_molecular_filter_project(project_id):
+    if session.get('role') not in ['ADMIN', 'COMMERCIALS', 'SALES']:
+        abort(403)
+
+    project = MolecularFilterProject.query.get_or_404(project_id)
+
+    if session.get('role') == 'SALES' and project.record_owner != session.get('username'):
+        abort(403)
+
+    employee = User.query.filter_by(
+        username=project.record_owner,
+        role='SALES'
+    ).first_or_404()
+
+    return render_template(
+        'view_molecular_filter_project.html',
+        project=project,
+        user=employee
+    )
+
+@app.route('/molecular-filters/<int:project_id>/delete', methods=['GET', 'POST'])
+def delete_molecular_filter_project(project_id):
+    if session.get('role') not in ['ADMIN', 'SALES']:
+        abort(403)
+
+    project = MolecularFilterProject.query.get_or_404(project_id)
+
+    if session.get('role') == 'SALES' and project.record_owner != session.get('username'):
+        abort(403)
+
+    username = project.record_owner
+
+    if request.method == 'POST':
+        upload_root = app.config['UPLOAD_FOLDER']
+
+        for document in project.documents:
+            if document.file_path:
+                file_path = os.path.join(upload_root, document.file_path)
+
+                if os.path.isfile(file_path):
+                    os.remove(file_path)
+
+        db.session.delete(project)
+        db.session.commit()
+
+        flash('Molecular Filter project deleted successfully.', 'success')
+
+        return redirect(
+            url_for('employee_molecular_filters', username=username)
+        )
+
+    return render_template(
+        'confirm_delete_molecular_filter.html',
+        project=project
+    )
+
+@app.route('/molecular-filters/<int:project_id>/edit', methods=['GET', 'POST'])
+def edit_molecular_filter_project(project_id):
+    if session.get('role') not in ['ADMIN', 'SALES']:
+        abort(403)
+
+    project = MolecularFilterProject.query.get_or_404(project_id)
+
+    if session.get('role') == 'SALES' and project.record_owner != session.get('username'):
+        abort(403)
+
+    employee = User.query.filter_by(
+        username=project.record_owner,
+        role='SALES'
+    ).first_or_404()
+
+    if request.method == 'POST':
+        try:
+            project_type = request.form.get('project_type')
+            project_type_other = request.form.get('project_type_other', '').strip()
+
+            if not project_type:
+                raise ValueError('Please select a project type.')
+
+            if project_type == 'Others' and not project_type_other:
+                raise ValueError('Please enter the project type.')
+
+            unit_types = request.form.getlist('unit_type[]')
+            unit_custom = request.form.getlist('unit_custom_type[]')
+            unit_quantities = request.form.getlist('unit_quantity[]')
+
+            product_names = request.form.getlist('product[]')
+            filter_types = request.form.getlist('filter_type[]')
+            filter_custom = request.form.getlist('filter_custom_type[]')
+
+            costing_filters = request.form.getlist('costing_filter_type[]')
+            costing_sizes = request.form.getlist('costing_filter_size[]')
+            costing_costs = request.form.getlist('costing_cost_per_filter[]')
+            costing_testing = request.form.getlist('costing_cost_of_testing[]')
+
+            revenue_names = request.form.getlist('revenue_item_name[]')
+            revenue_quantities = request.form.getlist('revenue_quantity[]')
+            revenue_prices = request.form.getlist('revenue_price_per_item[]')
+
+            units = []
+            total_units = 0
+
+            for i, unit_type in enumerate(unit_types):
+                quantity = int(unit_quantities[i] or 0)
+
+                if quantity < 0:
+                    raise ValueError('Unit quantity cannot be negative.')
+
+                custom_type = unit_custom[i].strip() if i < len(unit_custom) else ''
+
+                if unit_type == 'Other' and not custom_type:
+                    raise ValueError('Please enter the custom unit type.')
+
+                units.append(
+                    MolecularFilterUnit(
+                        unit_type=unit_type,
+                        custom_unit_type=custom_type or None,
+                        quantity=quantity
+                    )
+                )
+                total_units += quantity
+
+            gst_option = request.form.get('gst_percent', '0')
+            gst_percent = (
+                float(request.form.get('custom_gst_percent') or 0)
+                if gst_option == 'other'
+                else float(gst_option)
+            )
+
+            if gst_percent < 0 or gst_percent > 100:
+                raise ValueError('GST percentage must be between 0 and 100.')
+
+            revenue_items = []
+            total_amount = 0
+
+            for i, item_name in enumerate(revenue_names):
+                quantity = int(revenue_quantities[i] or 0)
+                price = float(revenue_prices[i] or 0)
+
+                if quantity < 0 or price < 0:
+                    raise ValueError('Revenue quantity and price cannot be negative.')
+
+                if item_name.strip():
+                    amount = quantity * price
+                    revenue_items.append(
+                        MolecularFilterRevenue(
+                            item_name=item_name.strip(),
+                            quantity=quantity,
+                            price_per_item=price,
+                            amount=amount
+                        )
+                    )
+                    total_amount += amount
+
+            gst_amount = total_amount * gst_percent / 100
+
+            project.project_type = project_type
+            project.project_type_other = project_type_other or None
+
+            project.client_name = request.form.get('client_name', '').strip() or None
+            project.client_address = request.form.get('client_address', '').strip() or None
+            project.concerned_person = request.form.get('concerned_person', '').strip() or None
+            project.department = request.form.get('department', '').strip() or None
+
+            project.total_units = total_units
+            project.gst_percent = gst_percent
+            project.total_amount = total_amount
+            project.gst_amount = gst_amount
+            project.final_amount = total_amount + gst_amount
+
+            project.units = units
+
+            project.products = [
+                MolecularFilterProduct(product_name=name)
+                for name in product_names
+            ]
+
+            project.filter_types = [
+                MolecularFilterType(
+                    filter_type=name,
+                    custom_filter_type=(
+                        filter_custom[0].strip()
+                        if name == 'Others' and filter_custom and filter_custom[0].strip()
+                        else None
+                    )
+                )
+                for name in filter_types
+            ]
+
+            project.costing = [
+                MolecularFilterCosting(
+                    filter_type=costing_filters[i] or None,
+                    filter_size=costing_sizes[i] if i < len(costing_sizes) else None,
+                    cost_per_filter=float(costing_costs[i] or 0) if i < len(costing_costs) else 0,
+                    cost_of_testing=float(costing_testing[i] or 0) if i < len(costing_testing) else 0
+                )
+                for i in range(len(costing_filters))
+            ]
+
+            project.revenue_items = revenue_items
+
+            upload_folder = os.path.join(
+                app.config['UPLOAD_FOLDER'],
+                'molecular_filters',
+                str(project.project_id)
+            )
+            os.makedirs(upload_folder, exist_ok=True)
+
+            for file in request.files.getlist('project_documents'):
+                if file and file.filename:
+                    filename = secure_filename(file.filename)
+
+                    if not filename:
+                        continue
+
+                    relative_path = os.path.join(
+                        'molecular_filters',
+                        str(project.project_id),
+                        filename
+                    )
+
+                    file.save(
+                        os.path.join(
+                            app.config['UPLOAD_FOLDER'],
+                            relative_path
+                        )
+                    )
+
+                    project.documents.append(
+                        MolecularFilterProjectFile(
+                            file_name=filename,
+                            file_path=relative_path,
+                            file_type=file.content_type
+                        )
+                    )
+
+            db.session.commit()
+
+            flash('Molecular Filter project updated successfully.', 'success')
+            return redirect(
+                url_for('employee_molecular_filters', username=project.record_owner)
+            )
+
+        except (ValueError, TypeError, IndexError) as e:
+            db.session.rollback()
+            flash(str(e), 'danger')
+
+    return render_template(
+        'edit_molecular_filter_project.html',
+        user=employee,
+        project=project
+    )
+
+@app.route('/molecular-filters/documents/<int:file_id>')
+def download_molecular_filter_document(file_id):
+    if session.get('role') not in ['ADMIN', 'COMMERCIALS', 'SALES']:
+        abort(403)
+
+    document = MolecularFilterProjectFile.query.get_or_404(file_id)
+    project = document.project
+
+    if session.get('role') == 'SALES' and project.record_owner != session.get('username'):
+        abort(403)
+
+    upload_root = os.path.realpath(app.config['UPLOAD_FOLDER'])
+    file_path = os.path.realpath(os.path.join(upload_root, document.file_path))
+
+    if os.path.commonpath([upload_root, file_path]) != upload_root:
+        abort(403)
+
+    if not os.path.isfile(file_path):
+        abort(404)
+
+    return send_file(
+        file_path,
+        as_attachment=True,
+        download_name=document.file_name
+    )
 @app.route(
     '/commercial-department'
 )
@@ -23633,6 +25270,7 @@ def delete_reminder(
 
     )
 
+
 @app.route(
     '/export-leads'
 )
@@ -23681,6 +25319,7 @@ def export_leads():
     else:
 
         query = Lead.query
+
     query = query.filter(
         ~Lead.lead_id.in_(
             db.session.query(
@@ -23690,6 +25329,7 @@ def export_leads():
             )
         )
     )
+
     query = query.filter(
         or_(
             Lead.status.is_(None),
@@ -23699,6 +25339,7 @@ def export_leads():
             ])
         )
     )
+
     lead_incharge = request.args.get(
         'lead_incharge',
         ''
@@ -23711,6 +25352,7 @@ def export_leads():
                 f'%{lead_incharge}%'
             )
         )
+
     query = apply_export_filters(
 
         query=query,
@@ -23743,64 +25385,21 @@ def export_leads():
 
     )
 
+    lead_columns = [
+        column.name
+        for column in Lead.__table__.columns
+    ]
+
+    lead_headers = [
+        column.replace('_', ' ').title()
+        for column in lead_columns
+    ]
+
     return export_filtered_query(
-
         query=query,
-
-        headers=[
-
-            "Lead ID",
-
-            "Name",
-
-            "Reference",
-
-            "Location",
-
-            "Phone",
-
-            "Lead Incharge",
-
-            "Responses",
-
-            "Date of 1st Followup",
-
-            "Next To Call",
-
-            "Recent",
-
-            "Record Owner"
-
-        ],
-
-        fields=[
-
-            "lead_id",
-
-            "name",
-
-            "reference",
-
-            "location",
-
-            "phone",
-
-            "lead_incharge",
-
-            "responses",
-
-            "date_of_1st_followup",
-
-            "next_to_call",
-
-            "recent",
-
-            "record_owner"
-
-        ],
-
+        headers=lead_headers,
+        fields=lead_columns,
         filename=f"Leads_{datetime.now():%d-%m-%Y}.xlsx"
-
     )
 
 @app.route(

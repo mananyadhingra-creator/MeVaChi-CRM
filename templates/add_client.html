@@ -230,7 +230,33 @@
                     </div>
 
                 </div>
+                <div class="row">
 
+                    <div class="col-md-6 mb-3">
+
+                        <label class="form-label">
+                            Company Name
+                        </label>
+
+                        <select name="company_name"
+                                id="company_name"
+                                class="form-select">
+
+                            <option value="">Select Company</option>
+
+                            <option value="MeVaChi Solutions">
+                                MeVaChi Solutions
+                            </option>
+
+                            <option value="MeVaChi Solutions Private Limited">
+                                MeVaChi Solutions Private Limited
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                </div>
                 <div class="row">
 
                     <div class="col-md-6 mb-3">
@@ -849,6 +875,7 @@
 
                 <th>Client Name</th>
 
+                <th>Company Name</th>
                 <th>Product</th>
 
                 <th class="mv-col-phone">Mobile</th>
@@ -883,7 +910,7 @@
                     </a>
 
                 </td>
-
+                <td>{{ client.company_name or '' }}</td>
                 <td>{{ client.product }}</td>
 
                 <td>{% set phone_link = client.mobile_no | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ client.mobile_no }}</a>{% else %}{{ client.mobile_no }}{% endif %}</td>

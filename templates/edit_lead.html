@@ -45,7 +45,29 @@
         </h2>
 
         <form method="POST" id="editLeadForm">
+            <div class="row">
 
+                <div class="col-md-6 mb-3">
+
+                    <label class="form-label">
+                        Company Name
+                    </label>
+
+                    <select name="company_name" class="form-select">
+                        <option value="">Select Company</option>
+                        <option value="MeVaChi Solutions"
+                            {% if lead.company_name == 'MeVaChi Solutions' %}selected{% endif %}>
+                            MeVaChi Solutions
+                        </option>
+                        <option value="MeVaChi Solutions Private Limited"
+                            {% if lead.company_name == 'MeVaChi Solutions Private Limited' %}selected{% endif %}>
+                            MeVaChi Solutions Private Limited
+                        </option>
+                    </select>
+
+                </div>
+
+            </div>
             <div class="row">
 
                 <div class="col-md-6 mb-3">
@@ -428,23 +450,18 @@ leadForm.addEventListener("submit", function(e) {
 
         e.preventDefault();
 
-        const reason = window.prompt(
-            "Please enter the reason for discarding this Lead:"
-        );
+        window.openDiscardReasonModal("Lead").then(function(reason) {
 
-        if (reason === null) {
-            return;
-        }
+            if (reason === null) {
+                return;
+            }
 
-        if (!reason.trim()) {
-            alert("Discard reason is mandatory.");
-            return;
-        }
+            discardReasonInput.value = reason;
+            discardReasonConfirmed = true;
 
-        discardReasonInput.value = reason.trim();
-        discardReasonConfirmed = true;
+            leadForm.requestSubmit();
 
-        leadForm.requestSubmit();
+        });
 
         return;
     }
@@ -535,7 +552,7 @@ proposalModalElement.addEventListener(
 </script>
 
 <script src="{{ url_for('static', filename='js/mevachi-ui.js') }}"></script>
-
+<script src="{{ url_for('static', filename='js/discard-reason.js') }}"></script>
 </body>
 
 </html>

@@ -65,7 +65,23 @@
         <form action="{{ url_for('add_lead') }}"
             method="POST"
             id="addLeadForm">
+            <div class="row">
 
+                <div class="col-md-6 mb-3">
+
+                    <label class="form-label">
+                        Company Name
+                    </label>
+
+                    <select name="company_name" class="form-select">
+                        <option value="">Select Company</option>
+                        <option value="MeVaChi Solutions">MeVaChi Solutions</option>
+                        <option value="MeVaChi Solutions Private Limited">MeVaChi Solutions Private Limited</option>
+                    </select>
+
+                </div>
+
+            </div>
             <div class="row">
 
                 <div class="col-md-6 mb-3">
@@ -496,7 +512,7 @@
                     <th class="mv-col-id">ID</th>
 
                     <th>Name</th>
-
+                    <th>Company Name</th>
                     <th>Reference</th>
 
                     <th>Location</th>
@@ -524,7 +540,7 @@
                     <td>{{ lead.lead_id }}</td>
 
                     <td>{{ lead.name }}</td>
-
+                    <td>{{ lead.company_name or '' }}</td>
                     <td>{{ lead.reference }}</td>
 
                     <td>{{ lead.location }}</td>
@@ -670,23 +686,18 @@ leadForm.addEventListener("submit", function(e) {
 
         e.preventDefault();
 
-        const reason = window.prompt(
-            "Please enter the reason for discarding this Lead:"
-        );
+        window.openDiscardReasonModal("Lead").then(function(reason) {
 
-        if (reason === null) {
-            return;
-        }
+            if (reason === null) {
+                return;
+            }
 
-        if (!reason.trim()) {
-            alert("Discard reason is mandatory.");
-            return;
-        }
+            discardReasonInput.value = reason;
+            discardReasonConfirmed = true;
 
-        discardReasonInput.value = reason.trim();
-        discardReasonConfirmed = true;
+            leadForm.requestSubmit();
 
-        leadForm.requestSubmit();
+        });
 
         return;
     }
@@ -804,32 +815,9 @@ document
 );
 
 </script>
-<script>
-    function requestDiscardReason(form, recordType) {
 
-        const reason = window.prompt(
-            'Please enter the reason for discarding this ' + recordType + ':'
-        );
-
-        if (reason === null) {
-            return false;
-        }
-
-        if (!reason.trim()) {
-            alert('Discard reason is mandatory.');
-            return false;
-        }
-
-        form.querySelector(
-            'input[name="discard_reason"]'
-        ).value = reason.trim();
-
-        return confirm(
-            'Move this ' + recordType + ' to Discarded?'
-        );
-    }
-</script>
 <script src="{{ url_for('static', filename='js/mevachi-ui.js') }}"></script>
+<script src="{{ url_for('static', filename='js/discard-reason.js') }}"></script>
 </body>
 
 </html>

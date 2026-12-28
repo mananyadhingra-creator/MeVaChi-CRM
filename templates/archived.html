@@ -1,0 +1,108 @@
+
+<!DOCTYPE html>
+<html>
+
+<head>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Archived | MeVaChi CRM</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+          rel="stylesheet">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/mevachi-crm.css') }}">
+
+</head>
+
+<body class="mevachi-app">
+
+    <div class="container mt-5">
+
+        <div class="d-flex justify-content-end gap-2 mb-3 mevachi-page-nav">
+
+            <a href="javascript:history.back()"
+               class="btn btn-outline-secondary">
+                Back
+            </a>
+
+            <a href="{{ url_for('dashboard') }}"
+               class="btn btn-dark">
+                Back to Dashboard
+            </a>
+
+        </div>
+
+        <div class="mb-4">
+
+            <h2>
+                <i class="bi bi-archive me-2"></i>
+                Archived
+            </h2>
+
+            <p class="text-muted">
+                Access installed, never-pick and discarded records.
+            </p>
+
+        </div>
+
+        <div class="row mevachi-feature-grid">
+
+            <div class="col-xl-3 col-lg-4 col-md-6">
+                <a href="{{ url_for('installed') }}" class="mevachi-feature-link">
+                    <div class="card mevachi-feature-card h-100">
+                        <div class="card-body">
+                            <div class="mevachi-feature-icon">
+                                <i class="bi bi-check-circle-fill text-success"></i>
+                            </div>
+                            <h5>Installed</h5>
+                            <p class="feature-desc">View installed records</p>
+                        </div>
+                    </div>
+                </a>
+            </div>
+
+            <div class="col-xl-3 col-lg-4 col-md-6">
+                <a href="{{ url_for('never_picks') }}" class="mevachi-feature-link">
+                    <div class="card mevachi-feature-card h-100">
+                        <div class="card-body">
+                            <div class="mevachi-feature-icon">
+                                <i class="bi bi-arrow-return-left text-warning"></i>
+                            </div>
+                            <h5>Never Picks</h5>
+                            <p class="feature-desc">View records marked as never picks</p>
+                        </div>
+                    </div>
+                </a>
+            </div>
+
+            <div class="col-xl-3 col-lg-4 col-md-6">
+                <a href="{{ url_for('discarded') }}" class="mevachi-feature-link">
+                    <div class="card mevachi-feature-card h-100">
+                        <div class="card-body">
+                            <div class="mevachi-feature-icon">
+                                <i class="bi bi-trash text-danger"></i>
+                            </div>
+                            <h5>Discarded</h5>
+                            <p class="feature-desc">View discarded records</p>
+                        </div>
+                    </div>
+                </a>
+            </div>
+
+        </div>
+
+    </div>
+
+    <script src="{{ url_for('static', filename='js/mevachi-ui.js') }}"></script>
+
+</body>
+
+</html>

@@ -206,7 +206,36 @@ class TestWhatsAppRouting(unittest.TestCase):
 
             self.assertIn(conversation.assigned_to, allowed_ids)
             self.assertEqual(conversation.handling_mode, 'HUMAN')
+    def test_service_cmc_without_employee_switches_to_human_mode(self):
+        with app.app_context():
+            empty_query = User.query.filter(False)
 
+            with patch.object(
+                User,
+                'query',
+                new=empty_query
+            ):
+                response = self.send_message(
+                    'Mujhe machine ki servicing chahiye',
+                    'SERVICE_CMC'
+                )
+
+        self.assertEqual(response.status_code, 200)
+
+        with app.app_context():
+            conversation = WhatsAppConversation.query.filter_by(
+                phone_e164=self.TEST_PHONE
+            ).first()
+
+            self.assertEqual(conversation.handling_mode, 'HUMAN')
+            self.assertIsNone(conversation.assigned_to)
+
+            event = WhatsAppConversationEvent.query.filter_by(
+                conversation_id=conversation.conversation_id,
+                event_type='ROUTING_FAILED'
+            ).first()
+
+            self.assertIsNotNone(event)
     def test_human_request_switches_mode_without_assignment(self):
         response = self.send_message(
             'Please connect me to a human',

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>View Molecular Filter Project</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mevachi-crm.css') }}">
+</head>
+
+<body class="mevachi-app">
+<div class="container py-5">
+
+    <div class="d-flex justify-content-end gap-2 mb-3 mevachi-page-nav">
+        <a href="{{ url_for('employee_molecular_filters', username=user.username) }}"
+           class="btn btn-outline-secondary">Back</a>
+        <a href="/dashboard" class="btn btn-dark">Back to Dashboard</a>
+    </div>
+
+    <h2>{{ user.full_name }}</h2>
+    <p class="text-muted mb-4">Molecular Filter Project #{{ project.project_id }}</p>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5>Project Details</h5>
+            <p><strong>Project Type:</strong>
+                {{ project.project_type_other if project.project_type == 'Others' else project.project_type }}
+            </p>
+            <p><strong>Total Units:</strong> {{ project.total_units }}</p>
+            <p><strong>Products:</strong>
+                {{ project.products | map(attribute='product_name') | join(', ') }}
+            </p>
+            <p><strong>Filter Types:</strong>
+                {% for item in project.filter_types %}
+                    {{ item.custom_filter_type if item.filter_type == 'Others' else item.filter_type }}{% if not loop.last %}, {% endif %}
+                {% endfor %}
+            </p>
+        </div>
+    </div>
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5>Client Details</h5>
+            <p><strong>Client Name:</strong> {{ project.client_name or '-' }}</p>
+            <p><strong>Concerned Person:</strong> {{ project.concerned_person or '-' }}</p>
+            <p><strong>Department:</strong> {{ project.department or '-' }}</p>
+            <p class="mb-0"><strong>Client Address:</strong> {{ project.client_address or '-' }}</p>
+        </div>
+    </div>
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5>Unit Details</h5>
+            <div class="table-responsive">
+                <table class="table table-bordered">
+                    <thead>
+                        <tr><th>Unit Type</th><th>Quantity</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for item in project.units %}
+                        <tr>
+                            <td>{{ item.custom_unit_type if item.unit_type == 'Other' else item.unit_type }}</td>
+                            <td>{{ item.quantity }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="2" class="text-center">No units added.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5>Costing Details</h5>
+            <div class="table-responsive">
+                <table class="table table-bordered">
+                    <thead>
+                        <tr>
+                            <th>Filter Type</th><th>Filter Size</th>
+                            <th>Cost per Filter</th><th>Cost of Testing</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in project.costing %}
+                        <tr>
+                            <td>{{ item.filter_type or '-' }}</td>
+                            <td>{{ item.filter_size or '-' }}</td>
+                            <td>₹{{ item.cost_per_filter or 0 }}</td>
+                            <td>₹{{ item.cost_of_testing or 0 }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="text-center">No costing details added.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5>Revenue Details</h5>
+            <div class="table-responsive">
+                <table class="table table-bordered">
+                    <thead>
+                        <tr>
+                            <th>Item</th><th>Quantity</th>
+                            <th>Price per Item</th><th>Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in project.revenue_items %}
+                        <tr>
+                            <td>{{ item.item_name }}</td>
+                            <td>{{ item.quantity }}</td>
+                            <td>₹{{ item.price_per_item }}</td>
+                            <td>₹{{ item.amount }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="text-center">No revenue details added.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <hr>
+            <div class="text-end">
+                <p><strong>Total Amount:</strong> ₹{{ project.total_amount }}</p>
+                <p><strong>GST ({{ project.gst_percent }}%):</strong> ₹{{ project.gst_amount }}</p>
+                <h5><strong>Final Amount: ₹{{ project.final_amount }}</strong></h5>
+            </div>
+        </div>
+    </div>
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5>Uploaded Documents</h5>
+
+            {% if project.documents %}
+                <div class="list-group">
+                    {% for document in project.documents %}
+                        <a href="{{ url_for('download_molecular_filter_document', file_id=document.file_id) }}"
+                           class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                            {{ document.file_name }}
+                            <span class="text-primary">Download</span>
+                        </a>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="text-muted mb-0">No documents uploaded.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/mevachi-ui.js') }}"></script>
+</body>
+</html>

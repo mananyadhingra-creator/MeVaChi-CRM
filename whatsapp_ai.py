@@ -92,10 +92,15 @@ def classify_customer_intent(customer_message):
                         "one category. SERVICE_CMC for servicing, maintenance, "
                         "repairs, CMC or service appointments. PRODUCT_GENERAL "
                         "for product enquiries, pricing enquiries and general "
-                        "company questions. HUMAN_REQUEST when the customer "
-                        "explicitly asks to speak to a person, employee, agent "
-                        "or human. OTHER for unclear or unrelated messages. "
-                        "Return only the category name."
+                        "company questions. SUPPORT_TICKET for complaints, "
+                        "problems, dissatisfaction, faulty products, poor "
+                        "service experiences, or requests to register or check "
+                        "a support complaint/ticket. HUMAN_REQUEST when the "
+                        "customer explicitly asks to speak to a person, employee, "
+                        "agent or human. OTHER for unclear or unrelated messages. "
+                        "Do not classify ordinary service or product questions "
+                        "as SUPPORT_TICKET unless a complaint or problem is "
+                        "being reported. Return only the category name."
                     )
                 },
                 {"role": "user", "content": customer_message[:4000]}
@@ -112,6 +117,7 @@ def classify_customer_intent(customer_message):
     allowed = {
         "SERVICE_CMC",
         "PRODUCT_GENERAL",
+        "SUPPORT_TICKET",
         "HUMAN_REQUEST",
         "OTHER"
     }
