@@ -1,4 +1,4 @@
-from flask import Flask, flash, render_template, request, redirect, url_for, session, send_file, jsonify, abort
+﻿from flask import Flask, flash, render_template, request, redirect, url_for, session, send_file, jsonify, abort
 from flask_login import login_required, current_user
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timedelta, date, UTC
@@ -1736,29 +1736,35 @@ def get_air_quality(location):
 
     }
 
-def get_proposal_template(
+def get_proposal_template(proposal):
 
-    proposal
+    company_name = (
+        proposal.company_name or ''
+    ).strip()
 
-):
+    total_discount = Decimal(
+        str(proposal.discount or 0)
+    )
 
-    if (
+    has_discount = total_discount > 0
 
-        proposal.discount
+    if company_name == 'MeVaChi Solutions':
 
-        and
+        if has_discount:
+            return 'proposal_ms_discount_template.docx'
 
-        float(
+        return 'proposal_ms_template.docx'
 
-            proposal.discount
+    elif company_name == 'MeVaChi Solutions Private Limited':
 
-        ) > 0
+        if has_discount:
+            return 'proposal_mspl_discount_template.docx'
 
-    ):
+        return 'proposal_mspl_template.docx'
 
-        return "discounted_proposal_template.docx"
-
-    return "proposal_template.docx"
+    raise ValueError(
+        f'Unsupported proposal company name: {company_name}'
+    )
 
 def indian_format(number):
 
@@ -2619,6 +2625,14 @@ class Proposal(db.Model):
 
     per_unit_cost_max_unit = db.Column(db.Numeric(10,2))
 
+    discount_per_unit = db.Column(
+        db.Numeric(10,2)
+    )
+
+    discount_per_max_unit = db.Column(
+        db.Numeric(10,2)
+    )
+
     cmc_cost = db.Column(db.Numeric(10,2))
 
     monitor_cost = db.Column(db.Numeric(10,2))
@@ -2630,6 +2644,12 @@ class Proposal(db.Model):
     cmc_starting_period = db.Column(db.String(100))
 
     discount = db.Column(db.Numeric(10,2))
+
+    gst_percentage = db.Column(
+        db.Numeric(5,2),
+        nullable=False,
+        default=18.00
+    )
 
     final_amount = db.Column(db.Numeric(12,2))
 
@@ -5736,6 +5756,71 @@ def whatsapp_assign_conversation(conversation_id):
                 conversation_id=conversation_id)
     )
 
+@app.route('/whatsapp/new-chat', methods=['POST'])
+def whatsapp_new_chat():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('whatsapp_inbox'))
+
+    phone_input = request.form.get('phone', '').strip()
+    display_name = request.form.get('display_name', '').strip()
+
+    phone_digits = ''.join(ch for ch in phone_input if ch.isdigit())
+
+    if len(phone_digits) == 10:
+        phone = '+91' + phone_digits
+    elif len(phone_digits) == 12 and phone_digits.startswith('91'):
+        phone = '+' + phone_digits
+    elif len(phone_digits) >= 8 and len(phone_digits) <= 15 and phone_input.startswith('+'):
+        phone = '+' + phone_digits
+    else:
+        flash('Please enter a valid 10-digit Indian mobile number or an international number with country code.')
+        return redirect(url_for('whatsapp_inbox'))
+
+    conversation = WhatsAppConversation.query.filter_by(
+        phone_e164=phone
+    ).order_by(
+        WhatsAppConversation.created_at.desc()
+    ).first()
+
+    if conversation:
+        if display_name and not conversation.display_name:
+            conversation.display_name = display_name
+
+        conversation.handling_mode = 'HUMAN'
+        db.session.commit()
+
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation.conversation_id
+        ))
+
+    conversation = WhatsAppConversation(
+        phone_e164=phone,
+        display_name=display_name or None,
+        client_id=None,
+        lead_id=None,
+        status='OPEN',
+        handling_mode='HUMAN'
+    )
+
+    db.session.add(conversation)
+    db.session.commit()
+
+    flash('New WhatsApp conversation created. You can now send a message.', 'success')
+
+    return redirect(url_for(
+        'whatsapp_inbox',
+        conversation_id=conversation.conversation_id
+    ))
+
 @app.route('/whatsapp/<int:conversation_id>/send', methods=['POST'])
 def whatsapp_send_message(conversation_id):
 
@@ -5765,6 +5850,27 @@ def whatsapp_send_message(conversation_id):
             conversation_id=conversation_id
         ))
 
+    # Check WhatsApp 24-hour customer service window
+    last_customer_message = WhatsAppMessage.query.filter_by(
+        conversation_id=conversation_id,
+        direction='INCOMING'
+    ).order_by(
+        WhatsAppMessage.created_at.desc()
+    ).first()
+
+    if (
+        not last_customer_message
+        or datetime.utcnow() - last_customer_message.created_at > timedelta(hours=24)
+    ):
+        flash(
+            'The 24-hour customer service window has expired. '
+            'Please send an approved WhatsApp template instead.',
+            'warning'
+        )
+        return redirect(url_for(
+            'whatsapp_inbox',
+            conversation_id=conversation_id
+        ))
     message_text = request.form.get('message', '').strip()
 
     if not message_text:
@@ -5889,6 +5995,125 @@ def whatsapp_send_message(conversation_id):
         conversation_id=conversation_id
     ))
 
+@app.route('/whatsapp/<int:conversation_id>/send-template', methods=['POST'])
+def whatsapp_send_template(conversation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if not has_access('ADMIN', 'COMMERCIALS', 'SALES'):
+        return redirect(url_for('dashboard'))
+
+    if not validate_csrf_token():
+        flash('Security validation failed. Please try again.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    if not whatsapp_outbound_enabled():
+        flash('WhatsApp sending is temporarily disabled.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    conversation = WhatsAppConversation.query.get_or_404(conversation_id)
+
+    template_name = request.form.get('template_name', '').strip()
+    language_code = request.form.get('language_code', 'en').strip()
+
+    if not template_name:
+        flash('Please enter an approved WhatsApp template name.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+    if not all([access_token, phone_number_id, api_version]):
+        flash('WhatsApp API credentials are not configured.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    recipient = ''.join(
+        ch for ch in conversation.phone_e164 if ch.isdigit()
+    )
+
+    if not recipient:
+        flash('Customer phone number is invalid.')
+        return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+    api_url = (
+        f'https://graph.facebook.com/'
+        f'{api_version}/{phone_number_id}/messages'
+    )
+
+    payload = {
+        'messaging_product': 'whatsapp',
+        'to': recipient,
+        'type': 'template',
+        'template': {
+            'name': template_name,
+            'language': {
+                'code': language_code
+            }
+        }
+    }
+
+    try:
+        response = requests.post(
+            api_url,
+            headers={
+                'Authorization': f'Bearer {access_token}',
+                'Content-Type': 'application/json'
+            },
+            json=payload,
+            timeout=20
+        )
+
+        response_data = response.json()
+
+        if not response.ok:
+            app.logger.error(
+                'WhatsApp template send failed: %s',
+                response_data
+            )
+            flash('WhatsApp template could not be sent. Check its approval and configuration.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        wa_message_id = (
+            response_data.get('messages', [{}])[0].get('id')
+        )
+
+        if not wa_message_id:
+            flash('Meta did not return a message ID.')
+            return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
+
+        outgoing_message = WhatsAppMessage(
+            conversation_id=conversation_id,
+            wa_message_id=wa_message_id,
+            direction='OUTGOING',
+            sender_type='HUMAN',
+            sender_user_id=session.get('user_id'),
+            message_type='TEMPLATE',
+            body=f'Template sent: {template_name}',
+            source='CRM',
+            delivery_status='SENT',
+            sent_at=datetime.utcnow()
+        )
+
+        conversation.last_message_at = datetime.utcnow()
+
+        db.session.add(outgoing_message)
+        db.session.commit()
+
+        flash('WhatsApp template sent successfully.')
+
+    except requests.RequestException:
+        db.session.rollback()
+        app.logger.exception('WhatsApp template API connection error.')
+        flash('Could not connect to WhatsApp. Please try again.')
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('Unexpected WhatsApp template error.')
+        flash('An unexpected error occurred while sending the template.')
+
+    return redirect(url_for('whatsapp_inbox', conversation_id=conversation_id))
 
 @app.route('/whatsapp/<int:conversation_id>/appointments/create', methods=['POST'])
 def whatsapp_create_appointment(conversation_id):
@@ -7024,6 +7249,327 @@ def whatsapp_webhook_receive():
                     app.logger.exception(
                         'Support ticket intake prompt failed.'
                     )
+
+            elif selected_option == 'SERVICE_CMC':
+
+                service_conversation = db.session.get(
+                    WhatsAppConversation,
+                    conversation_id
+                )
+
+                if not service_conversation:
+                    continue
+
+                target_employee = User.query.filter(
+                    User.full_name.ilike('%Gungun%'),
+                    User.role == 'COMMERCIALS',
+                    User.is_active == 'YES'
+                ).first()
+
+                if not target_employee:
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='ROUTING_FAILED',
+                        old_value=None,
+                        new_value='SERVICE_CMC',
+                        details='No active employee found for Service / CMC routing.'
+                    ))
+                    db.session.commit()
+                    continue
+
+                old_assigned_to = service_conversation.assigned_to
+                old_handling_mode = service_conversation.handling_mode
+
+                service_conversation.assigned_to = target_employee.user_id
+                service_conversation.handling_mode = 'HUMAN'
+
+                db.session.add(WhatsAppConversationEvent(
+                    conversation_id=conversation_id,
+                    event_type='ASSIGNED',
+                    old_value=str(old_assigned_to) if old_assigned_to else None,
+                    new_value=str(target_employee.user_id),
+                    details='Automatically routed: SERVICE_CMC.'
+                ))
+
+                if old_handling_mode != 'HUMAN':
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='MODE_CHANGED',
+                        old_value=old_handling_mode or 'AI',
+                        new_value='HUMAN',
+                        details='Human handoff: SERVICE_CMC.'
+                    ))
+
+                db.session.commit()
+
+                if not whatsapp_outbound_enabled():
+                    continue
+
+                try:
+                    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                    if not all([access_token, phone_number_id, api_version]):
+                        continue
+
+                    recipient = ''.join(
+                        ch for ch in (service_conversation.phone_e164 or '')
+                        if ch.isdigit()
+                    )
+
+                    message = (
+                        'Your Service / CMC query has been forwarded to our '
+                        'concerned team member.\n\n'
+                        'Contact Person: Gungun\n'
+                        'Contact Number: 7678374322\n\n'
+                        'Our team will assist you shortly.'
+                    )
+
+                    response = requests.post(
+                        f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                        headers={
+                            'Authorization': f'Bearer {access_token}',
+                            'Content-Type': 'application/json'
+                        },
+                        json={
+                            'messaging_product': 'whatsapp',
+                            'to': recipient,
+                            'type': 'text',
+                            'text': {
+                                'preview_url': False,
+                                'body': message
+                            }
+                        },
+                        timeout=20
+                    )
+
+                    response.raise_for_status()
+
+                except Exception:
+                    db.session.rollback()
+                    app.logger.exception(
+                        'Service / CMC handoff message failed for conversation %s',
+                        conversation_id
+                    )
+
+            elif selected_option == 'PRODUCT_ENQUIRY':
+
+                product_conversation = db.session.get(
+                    WhatsAppConversation,
+                    conversation_id
+                )
+
+                if not product_conversation:
+                    continue
+
+                candidates = User.query.filter(
+                    or_(
+                        User.full_name.ilike('%Sushmita%'),
+                        User.full_name.ilike('%Minakshi%')
+                    ),
+                    User.role.in_(['COMMERCIALS', 'SALES']),
+                    User.is_active == 'YES'
+                ).all()
+
+                if not candidates:
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='ROUTING_FAILED',
+                        old_value=None,
+                        new_value='PRODUCT_ENQUIRY',
+                        details='No active employee found for Product Enquiry routing.'
+                    ))
+                    db.session.commit()
+                    continue
+
+                workload = []
+
+                for employee in candidates:
+                    count = WhatsAppConversation.query.filter_by(
+                        assigned_to=employee.user_id,
+                        status='OPEN'
+                    ).count()
+
+                    workload.append((
+                        count,
+                        employee.user_id,
+                        employee
+                    ))
+
+                target_employee = min(
+                    workload,
+                    key=lambda item: (item[0], item[1])
+                )[2]
+
+                old_assigned_to = product_conversation.assigned_to
+                old_handling_mode = product_conversation.handling_mode
+
+                product_conversation.assigned_to = target_employee.user_id
+                product_conversation.handling_mode = 'HUMAN'
+
+                db.session.add(WhatsAppConversationEvent(
+                    conversation_id=conversation_id,
+                    event_type='ASSIGNED',
+                    old_value=str(old_assigned_to) if old_assigned_to else None,
+                    new_value=str(target_employee.user_id),
+                    details='Automatically routed: PRODUCT_ENQUIRY.'
+                ))
+
+                if old_handling_mode != 'HUMAN':
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='MODE_CHANGED',
+                        old_value=old_handling_mode or 'AI',
+                        new_value='HUMAN',
+                        details='Human handoff: PRODUCT_ENQUIRY.'
+                    ))
+
+                db.session.commit()
+
+                if not whatsapp_outbound_enabled():
+                    continue
+
+                try:
+                    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                    if not all([access_token, phone_number_id, api_version]):
+                        continue
+
+                    recipient = ''.join(
+                        ch for ch in (product_conversation.phone_e164 or '')
+                        if ch.isdigit()
+                    )
+
+                    employee_name = target_employee.full_name
+
+                    employee_numbers = {
+                        'sushmita': '8287868175',
+                        'minakshi': '9217604558'
+                    }
+
+                    employee_number = next(
+                        (
+                            number
+                            for name, number in employee_numbers.items()
+                            if name in employee_name.lower()
+                        ),
+                        None
+                    )
+
+                    message = (
+                        'Your Product Enquiry has been forwarded to our '
+                        'team.\n\n'
+                        f'Contact Person: {employee_name}\n'
+                    )
+
+                    if employee_number:
+                        message += f'Contact Number: {employee_number}\n'
+
+                    message += '\nOur team will assist you shortly.'
+
+                    response = requests.post(
+                        f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                        headers={
+                            'Authorization': f'Bearer {access_token}',
+                            'Content-Type': 'application/json'
+                        },
+                        json={
+                            'messaging_product': 'whatsapp',
+                            'to': recipient,
+                            'type': 'text',
+                            'text': {
+                                'preview_url': False,
+                                'body': message
+                            }
+                        },
+                        timeout=20
+                    )
+
+                    response.raise_for_status()
+
+                except Exception:
+                    db.session.rollback()
+                    app.logger.exception(
+                        'Product Enquiry handoff message failed for conversation %s',
+                        conversation_id
+                    )
+
+            elif selected_option == 'HUMAN_REQUEST':
+
+                human_conversation = db.session.get(
+                    WhatsAppConversation,
+                    conversation_id
+                )
+
+                if not human_conversation:
+                    continue
+
+                old_handling_mode = human_conversation.handling_mode
+
+                human_conversation.handling_mode = 'HUMAN'
+
+                if old_handling_mode != 'HUMAN':
+                    db.session.add(WhatsAppConversationEvent(
+                        conversation_id=conversation_id,
+                        event_type='MODE_CHANGED',
+                        old_value=old_handling_mode or 'AI',
+                        new_value='HUMAN',
+                        details='Customer requested to talk to an employee through the main menu.'
+                    ))
+
+                db.session.commit()
+
+                if not whatsapp_outbound_enabled():
+                    continue
+
+                try:
+                    access_token = os.getenv('WHATSAPP_ACCESS_TOKEN')
+                    phone_number_id = os.getenv('WHATSAPP_PHONE_NUMBER_ID')
+                    api_version = os.getenv('WHATSAPP_GRAPH_API_VERSION')
+
+                    if not all([access_token, phone_number_id, api_version]):
+                        continue
+
+                    recipient = ''.join(
+                        ch for ch in (human_conversation.phone_e164 or '')
+                        if ch.isdigit()
+                    )
+
+                    message = (
+                        'Your request to speak with our team has been received. '
+                        'A team member will assist you shortly.'
+                    )
+
+                    response = requests.post(
+                        f'https://graph.facebook.com/{api_version}/{phone_number_id}/messages',
+                        headers={
+                            'Authorization': f'Bearer {access_token}',
+                            'Content-Type': 'application/json'
+                        },
+                        json={
+                            'messaging_product': 'whatsapp',
+                            'to': recipient,
+                            'type': 'text',
+                            'text': {
+                                'preview_url': False,
+                                'body': message
+                            }
+                        },
+                        timeout=20
+                    )
+
+                    response.raise_for_status()
+
+                except Exception:
+                    db.session.rollback()
+                    app.logger.exception(
+                        'Human handoff confirmation failed for conversation %s',
+                        conversation_id
+                    )
+
         # Send support ticket registration acknowledgements.
         for conversation_id, ticket_number in ticket_ack_jobs:
 
@@ -13684,22 +14230,6 @@ def add_proposal():
             else None
         )
 
-        no_of_mvd_units = (
-            int(request.form['no_of_mvd_units'])
-            if request.form.get('no_of_mvd_units')
-            else None
-        )
-        no_of_mvd_max_units = (
-            int(request.form['no_of_mvd_max_units'])
-            if request.form.get('no_of_mvd_max_units')
-            else None
-        )
-
-        total_no_of_units = (
-            int(request.form['total_no_of_units'])
-            if request.form.get('total_no_of_units')
-            else None
-        )
 
         type_of_units = request.form.get('type_of_units')
 
@@ -13715,9 +14245,21 @@ def add_proposal():
 
         cmc = request.form.get('cmc')
 
-        area_covered=request.form.get('area_covered')
+        area_covered = request.form.get('area_covered')
 
-        area_not_covered=request.form.get('area_not_covered')
+        area_not_covered = request.form.get('area_not_covered')
+
+        no_of_mvd_units = (
+            int(request.form['no_of_mvd_units'])
+            if request.form.get('no_of_mvd_units')
+            else None
+        )
+
+        no_of_mvd_max_units = (
+            int(request.form['no_of_mvd_max_units'])
+            if request.form.get('no_of_mvd_max_units')
+            else None
+        )
 
         per_unit_cost = (
             Decimal(request.form['per_unit_cost'])
@@ -13728,6 +14270,18 @@ def add_proposal():
         per_unit_cost_max_unit = (
             Decimal(request.form['per_unit_cost_max_unit'])
             if request.form.get('per_unit_cost_max_unit')
+            else None
+        )
+
+        discount_per_unit = (
+            Decimal(request.form['discount_per_unit'])
+            if request.form.get('discount_per_unit')
+            else None
+        )
+
+        discount_per_max_unit = (
+            Decimal(request.form['discount_per_max_unit'])
+            if request.form.get('discount_per_max_unit')
             else None
         )
 
@@ -13749,24 +14303,103 @@ def add_proposal():
             else None
         )
 
-        total_amount = (
-            Decimal(request.form['total_amount'])
-            if request.form.get('total_amount')
-            else None
+        cmc_starting_period = request.form.get(
+            'cmc_starting_period'
         )
 
-        cmc_starting_period = request.form.get('cmc_starting_period')
+        gst_percentage = Decimal(
+            request.form.get('gst_percentage') or '18'
+        )
+
+
+        if type_of_units == 'MVC Unit Only':
+
+            no_of_mvd_max_units = None
+            per_unit_cost_max_unit = None
+            discount_per_max_unit = None
+
+        elif type_of_units == 'MVC Max Unit':
+
+            no_of_mvd_units = None
+            per_unit_cost = None
+            discount_per_unit = None
+
+        elif type_of_units in ('', 'N/A', None):
+
+            no_of_mvd_units = None
+            no_of_mvd_max_units = None
+
+            per_unit_cost = None
+            per_unit_cost_max_unit = None
+
+            discount_per_unit = None
+            discount_per_max_unit = None
+
+
+        total_no_of_units = (
+            (no_of_mvd_units or 0)
+            + (no_of_mvd_max_units or 0)
+        )
+
+        mvc_discount_total = (
+            Decimal(str(no_of_mvd_units or 0))
+            * Decimal(str(discount_per_unit or 0))
+        )
+
+        max_discount_total = (
+            Decimal(str(no_of_mvd_max_units or 0))
+            * Decimal(str(discount_per_max_unit or 0))
+        )
 
         discount = (
-            Decimal(request.form['discount'])
-            if request.form.get('discount')
-            else None
+            mvc_discount_total + max_discount_total
+        )
+
+
+        mvc_amount = (
+            Decimal(str(no_of_mvd_units or 0))
+            * Decimal(str(per_unit_cost or 0))
+        ) - mvc_discount_total
+
+        max_amount = (
+            Decimal(str(no_of_mvd_max_units or 0))
+            * Decimal(str(per_unit_cost_max_unit or 0))
+        ) - max_discount_total
+
+        installation_amount = (
+            Decimal(str(total_no_of_units))
+            * Decimal(str(installation_cost or 0))
+        )
+
+        monitor_amount = (
+            Decimal(str(no_of_monitors or 0))
+            * Decimal(str(monitor_cost or 0))
+        )
+
+        cmc_amount = Decimal('0')
+
+        if (
+            cmc == 'YES'
+            and (cmc_starting_period or '').strip().lower() == '1st year'
+        ):
+
+            cmc_amount = Decimal(str(cmc_cost or 0))
+
+
+        total_amount = (
+            mvc_amount
+            + max_amount
+            + installation_amount
+            + monitor_amount
+            + cmc_amount
         )
 
         final_amount = (
-            Decimal(request.form['final_amount'])
-            if request.form.get('final_amount')
-            else None
+            total_amount
+            * (
+                Decimal('1')
+                + gst_percentage / Decimal('100')
+            )
         )
 
         proposal_prepared_by = request.form.get('proposal_prepared_by')
@@ -13889,7 +14522,9 @@ def add_proposal():
 
             per_unit_cost_max_unit=
                 per_unit_cost_max_unit,
+            discount_per_unit=discount_per_unit,
 
+            discount_per_max_unit=discount_per_max_unit,
             cmc_cost=cmc_cost,
 
             monitor_cost=
@@ -13905,7 +14540,7 @@ def add_proposal():
                 cmc_starting_period,
 
             discount=discount,
-
+            gst_percentage=gst_percentage,
             final_amount=
                 final_amount,
 
@@ -14242,9 +14877,24 @@ def get_proposal_payment_summary(proposal, exclude_payment_id=None):
     total_amount = Decimal(str(proposal.total_amount or 0))
     discount = Decimal(str(proposal.discount or 0))
 
-    taxable_amount = max(total_amount - discount, Decimal('0'))
-    payable_amount = (taxable_amount * Decimal('1.18')).quantize(
-        Decimal('0.01'), rounding=ROUND_HALF_UP
+    taxable_amount = max(
+        total_amount,
+        Decimal('0')
+    )
+
+    gst_percentage = Decimal(
+        str(proposal.gst_percentage or 0)
+    )
+
+    gst_multiplier = (
+        Decimal('1') + (gst_percentage / Decimal('100'))
+    )
+
+    payable_amount = (
+        taxable_amount * gst_multiplier
+    ).quantize(
+        Decimal('0.01'),
+        rounding=ROUND_HALF_UP
     )
 
     payments_query = ProposalPaymentHistory.query.filter_by(
@@ -14674,28 +15324,15 @@ def edit_proposal(proposal_id):
             if request.form.get('total_area_sqft', '').strip()
             else None
         )
+
         proposal.type_of_units = request.form.get(
             'type_of_units'
         )
-        proposal.no_of_mvd_units = (
-            int(request.form['no_of_mvd_units'])
-            if request.form.get('no_of_mvd_units')
-            else None
-        )
-        proposal.no_of_mvd_max_units = (
-            int(request.form['no_of_mvd_max_units'])
-            if request.form.get('no_of_mvd_max_units')
-            else None
-        )
 
-        proposal.total_no_of_units = (
-            int(request.form['total_no_of_units'])
-            if request.form.get('total_no_of_units')
-            else None
-        )
         proposal.product = request.form.get(
             'product'
         )
+
         proposal.cost_total_per_unit = request.form.get(
             'cost_total_per_unit'
         )
@@ -14705,57 +15342,174 @@ def edit_proposal(proposal_id):
             if request.form.get('no_of_monitors')
             else None
         )
-        proposal.cmc = request.form.get(
-            'cmc'
+
+        proposal.cmc = request.form.get('cmc')
+
+        proposal.area_covered = request.form.get(
+            'area_covered'
         )
 
-        proposal.area_covered = request.form.get('area_covered')
+        proposal.area_not_covered = request.form.get(
+            'area_not_covered'
+        )
 
-        proposal.area_not_covered = request.form.get('area_not_covered')
+        proposal.no_of_mvd_units = (
+            int(request.form['no_of_mvd_units'])
+            if request.form.get('no_of_mvd_units')
+            else None
+        )
+
+        proposal.no_of_mvd_max_units = (
+            int(request.form['no_of_mvd_max_units'])
+            if request.form.get('no_of_mvd_max_units')
+            else None
+        )
 
         proposal.per_unit_cost = (
             Decimal(request.form['per_unit_cost'])
             if request.form.get('per_unit_cost')
             else None
         )
+
         proposal.per_unit_cost_max_unit = (
             Decimal(request.form['per_unit_cost_max_unit'])
             if request.form.get('per_unit_cost_max_unit')
             else None
         )
+
+        proposal.discount_per_unit = (
+            Decimal(request.form['discount_per_unit'])
+            if request.form.get('discount_per_unit')
+            else None
+        )
+
+        proposal.discount_per_max_unit = (
+            Decimal(request.form['discount_per_max_unit'])
+            if request.form.get('discount_per_max_unit')
+            else None
+        )
+
         proposal.cmc_cost = (
             Decimal(request.form['cmc_cost'])
             if request.form.get('cmc_cost')
             else None
         )
+
         proposal.monitor_cost = (
             Decimal(request.form['monitor_cost'])
             if request.form.get('monitor_cost')
             else None
         )
+
         proposal.installation_cost = (
             Decimal(request.form['installation_cost'])
             if request.form.get('installation_cost')
             else None
         )
-        proposal.total_amount = (
-            Decimal(request.form['total_amount'])
-            if request.form.get('total_amount')
-            else None
-        )
+
         proposal.cmc_starting_period = request.form.get(
             'cmc_starting_period'
         )
+
+        proposal.gst_percentage = Decimal(
+            request.form.get('gst_percentage') or '18'
+        )
+
+
+        if proposal.type_of_units == 'MVC Unit Only':
+
+            proposal.no_of_mvd_max_units = None
+            proposal.per_unit_cost_max_unit = None
+            proposal.discount_per_max_unit = None
+
+        elif proposal.type_of_units == 'MVC Max Unit':
+
+            proposal.no_of_mvd_units = None
+            proposal.per_unit_cost = None
+            proposal.discount_per_unit = None
+
+        elif proposal.type_of_units in ('', 'N/A', None):
+
+            proposal.no_of_mvd_units = None
+            proposal.no_of_mvd_max_units = None
+
+            proposal.per_unit_cost = None
+            proposal.per_unit_cost_max_unit = None
+
+            proposal.discount_per_unit = None
+            proposal.discount_per_max_unit = None
+
+
+        proposal.total_no_of_units = (
+            (proposal.no_of_mvd_units or 0)
+            + (proposal.no_of_mvd_max_units or 0)
+        )
+
+        mvc_discount_total = (
+            Decimal(str(proposal.no_of_mvd_units or 0))
+            * Decimal(str(proposal.discount_per_unit or 0))
+        )
+
+        max_discount_total = (
+            Decimal(str(proposal.no_of_mvd_max_units or 0))
+            * Decimal(str(proposal.discount_per_max_unit or 0))
+        )
+
         proposal.discount = (
-            Decimal(request.form['discount'])
-            if request.form.get('discount')
-            else None
+            mvc_discount_total + max_discount_total
         )
+
+
+        mvc_amount = (
+            Decimal(str(proposal.no_of_mvd_units or 0))
+            * Decimal(str(proposal.per_unit_cost or 0))
+        ) - mvc_discount_total
+
+        max_amount = (
+            Decimal(str(proposal.no_of_mvd_max_units or 0))
+            * Decimal(str(proposal.per_unit_cost_max_unit or 0))
+        ) - max_discount_total
+
+        installation_amount = (
+            Decimal(str(proposal.total_no_of_units))
+            * Decimal(str(proposal.installation_cost or 0))
+        )
+
+        monitor_amount = (
+            Decimal(str(proposal.no_of_monitors or 0))
+            * Decimal(str(proposal.monitor_cost or 0))
+        )
+
+        cmc_amount = Decimal('0')
+
+        if (
+            proposal.cmc == 'YES'
+            and (
+                proposal.cmc_starting_period or ''
+            ).strip().lower() == '1st year'
+        ):
+
+            cmc_amount = Decimal(
+                str(proposal.cmc_cost or 0)
+            )
+
+
+        proposal.total_amount = (
+            mvc_amount
+            + max_amount
+            + installation_amount
+            + monitor_amount
+            + cmc_amount
+        )
+
         proposal.final_amount = (
-            Decimal(request.form['final_amount'])
-            if request.form.get('final_amount')
-            else None
+            proposal.total_amount
+            * (
+                Decimal('1')
+                + proposal.gst_percentage / Decimal('100')
+            )
         )
+
         proposal.proposal_prepared_by = request.form.get(
             'proposal_prepared_by'
         )
@@ -14875,7 +15629,8 @@ def edit_proposal(proposal_id):
         'edit_proposal.html',
         proposal=proposal,
         meetings=all_meetings,
-        drawings=all_drawings
+        drawings=all_drawings,
+        current_gst=float(proposal.gst_percentage or 18)
     )
 
 @app.route(
@@ -23899,150 +24654,148 @@ def approve_delete_request(
         )
     )
 
+
 @app.route(
     '/generate-proposal/<int:proposal_id>'
 )
-def generate_proposal(
-
-    proposal_id
-
-):
+def generate_proposal(proposal_id):
 
     proposal = Proposal.query.get_or_404(
-
         proposal_id
-
     )
 
     location = request.args.get(
-
         'location',
-
         'Others'
-
     )
 
     air_quality = get_air_quality(
-
         location
-
     )
 
     template_name = get_proposal_template(
-
         proposal
-
     )
 
     template_path = os.path.join(
-
         app.root_path,
-
         'templates',
-
         template_name
-
     )
 
     doc = DocxTemplate(
-
         template_path
+    )
 
+    mvc_units = Decimal(
+        str(proposal.no_of_mvd_units or 0)
+    )
+
+    max_units = Decimal(
+        str(proposal.no_of_mvd_max_units or 0)
+    )
+
+    total_units = mvc_units + max_units
+
+    per_unit_cost = Decimal(
+        str(proposal.per_unit_cost or 0)
+    )
+
+    per_unit_cost_max = Decimal(
+        str(proposal.per_unit_cost_max_unit or 0)
+    )
+
+    discount_per_unit = Decimal(
+        str(proposal.discount_per_unit or 0)
+    )
+
+    discount_per_max_unit = Decimal(
+        str(proposal.discount_per_max_unit or 0)
+    )
+
+    installation_cost = Decimal(
+        str(proposal.installation_cost or 0)
+    )
+
+    monitor_cost = Decimal(
+        str(proposal.monitor_cost or 0)
+    )
+
+    no_of_monitors = Decimal(
+        str(proposal.no_of_monitors or 0)
+    )
+
+    cmc_cost = Decimal(
+        str(proposal.cmc_cost or 0)
     )
 
     total_mvd_cost = (
-        (proposal.no_of_mvd_units or 0) *
-        float(proposal.per_unit_cost or 0)
+        mvc_units * (per_unit_cost - discount_per_unit)
+    )
+
+    total_mvd_max_cost = (
+        max_units * (
+            per_unit_cost_max - discount_per_max_unit
+        )
     )
 
     total_cmc_cost = (
-        (proposal.total_no_of_units or 0) *
-        float(proposal.cmc_cost or 0)
+        total_units * cmc_cost
     )
 
     total_installation_cost = (
-        (proposal.total_no_of_units or 0) *
-        float(proposal.installation_cost or 0)
+        total_units * installation_cost
+    )
+
+    total_monitor_cost = (
+        no_of_monitors * monitor_cost
+    )
+
+    # CMC is shown separately and excluded from proposal total.
+
+    total_amount = (
+        total_mvd_cost
+        + total_mvd_max_cost
+        + total_installation_cost
+        + total_monitor_cost
     )
 
     total_amount_in_words = (
-
         num2words(
-
-            int(
-
-                proposal.total_amount or 0
-
-            ),
-
+            int(total_amount),
             lang='en_IN'
-
         )
-
-        .replace(
-
-            ',',
-
-            ''
-
-        )
-
+        .replace(',', '')
         .title()
-
         + ' Rupees Only'
-
     )
 
-    final_amount_in_words = (
-
+    total_no_of_units_in_words = (
         num2words(
-
-            int(
-
-                proposal.final_amount or 0
-
-            ),
-
+            int(total_units),
             lang='en_IN'
-
         )
-
-        .replace(
-
-            ',',
-
-            ''
-
-        )
-
         .title()
-
-        + ' Rupees Only'
-
     )
 
-    no_of_mvd_units_in_words = (
+    discounted_per_unit_cost = (
+        per_unit_cost - discount_per_unit
+    )
 
-        num2words(
-
-            int(proposal.no_of_mvd_units or 0)
-
-        )
-
-        .title()
-
+    discounted_per_max_unit_cost = (
+        per_unit_cost_max - discount_per_max_unit
     )
 
     context = {
 
         'reference_no':
-        proposal.reference_no,
+        proposal.reference_no or '',
 
         'name':
-        proposal.name,
+        proposal.name or '',
 
         'site_address':
-        proposal.site_address,
+        proposal.site_address or '',
 
         'date_of_proposal_sent':
         proposal.date_of_proposal_sent.strftime(
@@ -24057,77 +24810,80 @@ def generate_proposal(
         ),
 
         'no_of_mvd_units':
-        proposal.no_of_mvd_units or 0,
+        int(mvc_units),
 
-        'no_of_mvd_units_in_words':
-        no_of_mvd_units_in_words,
+        'no_of_mvd_max_units':
+        int(max_units),
 
         'total_no_of_units':
-        proposal.total_no_of_units or 0,
+        int(total_units),
+
+        'total_no_of_units_in_words':
+        total_no_of_units_in_words,
 
         'per_unit_cost':
+        indian_format(per_unit_cost),
 
-        indian_format(
+        'per_unit_cost_max_unit':
+        indian_format(per_unit_cost_max),
 
-            proposal.per_unit_cost or 0
+        'discount_per_unit':
+        indian_format(discount_per_unit),
 
-        ),
+        'discount_per_max_unit':
+        indian_format(discount_per_max_unit),
 
-        'total_cmc_cost':
+        'discounted_per_unit_cost':
+        indian_format(discounted_per_unit_cost),
 
-        indian_format(
-
-            total_cmc_cost or 0
-
-        ),
-
-        'total_installation_cost':
-
-        indian_format(
-
-            total_installation_cost or 0
-
-        ),
+        'discounted_per_max_unit_cost':
+        indian_format(discounted_per_max_unit_cost),
 
         'total_mvd_cost':
-        indian_format(
-            total_mvd_cost or 0
-        ),
+        indian_format(total_mvd_cost),
+
+        'total_mvd_max_cost':
+        indian_format(total_mvd_max_cost),
 
         'cmc_starting_period':
-        proposal.cmc_starting_period,
+        proposal.cmc_starting_period or '',
 
         'cmc_cost':
-        indian_format(
-            proposal.cmc_cost or 0
-        ),
+        indian_format(cmc_cost),
+
+        'total_cmc_cost':
+        indian_format(total_cmc_cost),
 
         'installation_cost':
-        indian_format(
-            proposal.installation_cost or 0
-        ),
+        indian_format(installation_cost),
+
+        'total_installation_cost':
+        indian_format(total_installation_cost),
+
+        'no_of_monitors':
+        int(no_of_monitors),
+
+        'monitor_cost':
+        indian_format(monitor_cost),
+
+        'total_monitor_cost':
+        indian_format(total_monitor_cost),
 
         'total_amount':
-        indian_format(
-            proposal.total_amount or 0
-        ),
+        indian_format(total_amount),
 
         'total_amount_in_words':
         total_amount_in_words,
 
         'discount':
         indian_format(
-            proposal.discount
-            or 0
+            proposal.discount or 0
         ),
 
-        'final_amount':
+        'gst_percentage':
         indian_format(
-            proposal.final_amount or 0
+            proposal.gst_percentage or 18
         ),
-
-        'final_amount_in_words':
-        final_amount_in_words,
 
         'outdoor_pm25':
         air_quality['pm25'],
@@ -24138,57 +24894,38 @@ def generate_proposal(
         'outdoor_co2':
         air_quality['co2']
 
-
     }
 
     doc.render(
-
         context
-
     )
 
     output_folder = os.path.join(
-
         app.root_path,
-
         'generated_proposals'
-
     )
 
     os.makedirs(
-
         output_folder,
-
         exist_ok=True
-
     )
 
     filename = (
-
         f'Proposal_{proposal.proposal_id}.docx'
-
     )
 
     output_path = os.path.join(
-
         output_folder,
-
         filename
-
     )
 
     doc.save(
-
         output_path
-
     )
 
     return send_file(
-
         output_path,
-
         as_attachment=True
-
     )
 
 @app.route(
