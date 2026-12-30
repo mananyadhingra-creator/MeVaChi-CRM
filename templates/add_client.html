@@ -848,7 +848,7 @@
         </div>
 
     </form>
-
+    {% if session.get('role') == 'ADMIN' %}
     <div class="mb-3">
 
         <a id="exportClientBtn"
@@ -861,6 +861,7 @@
         </a>
 
     </div>
+    {% endif %}
 
     <div class="table-responsive">
 

@@ -1235,7 +1235,7 @@
                 All Proposals
 
             </h3>
-
+            {% if session.get('role') == 'ADMIN' %}
             <a
                 id="exportProposalBtn"
                 href="#"
@@ -1246,6 +1246,7 @@
                 Export to Excel
 
             </a>
+            {% endif %}
 
         </div>
 
@@ -1662,7 +1663,8 @@ function calculateProposalTotals() {
         cmcPeriod === '1st year'
     ) {
 
-        cmcAmount = getNumber('cmc_cost');
+        cmcAmount =
+            totalUnits * getNumber('cmc_cost');
 
     }
 

@@ -20960,8 +20960,11 @@ def employee_leads(
         username=username
     ).first_or_404()
 
-    query = Lead.query.filter_by(
-        record_owner=username
+    query = Lead.query.filter(
+        or_(
+            Lead.record_owner == username,
+            Lead.sales_executive == username
+        )
     )
     query = query.filter(
         or_(
@@ -21259,10 +21262,11 @@ def employee_proposals(
         username=username
     ).first_or_404()
 
-    query = Proposal.query.filter_by(
-
-        record_owner=username
-
+    query = Proposal.query.filter(
+        or_(
+            Proposal.record_owner == username,
+            Proposal.sales_executive == username
+        )
     )
     query = query.filter(
         ~Proposal.proposal_id.in_(

@@ -443,7 +443,7 @@
             <h3 class="mb-0">
                 All Leads
             </h3>
-
+            {% if session.get('role') == 'ADMIN' %}
             <a id="exportLeadBtn"
                href="#"
                class="btn btn-outline-success">
@@ -453,7 +453,7 @@
                 Export to Excel
 
             </a>
-
+            {% endif %}
         </div>
 
         <form method="GET" class="mb-3" id="leadFilterForm">

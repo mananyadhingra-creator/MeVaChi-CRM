@@ -1421,7 +1421,8 @@ function calculateProposalTotals() {
         cmcPeriod === '1st year'
     ) {
 
-        cmcAmount = getNumber('cmc_cost');
+        cmcAmount =
+            totalUnits * getNumber('cmc_cost');
 
     }
 

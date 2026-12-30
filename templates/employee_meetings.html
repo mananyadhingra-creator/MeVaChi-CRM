@@ -60,6 +60,8 @@
 
         </div>
 
+        {% if session.get('role') == 'ADMIN' %}
+
         <a
             id="exportMeetingBtn"
             href="#"
@@ -70,6 +72,8 @@
             Export to Excel
 
         </a>
+
+        {% endif %}
 
     </div>
 

@@ -59,7 +59,7 @@
             </small>
 
         </div>
-
+        {% if session.get('role') == 'ADMIN' %}
         <a id="exportInvoicesBtn"
            href="#"
            class="btn btn-outline-success">
@@ -69,6 +69,7 @@
             Export to Excel
 
         </a>
+        {% endif %}
 
     </div>
 
