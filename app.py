@@ -1987,6 +1987,23 @@ class User(db.Model):
         default='YES'
     )
 
+def get_lead_assignment_users():
+
+    incharge_users = User.query.filter(
+        User.role.in_(['ADMIN', 'COMMERCIALS']),
+        User.is_active == 'YES'
+    ).order_by(
+        User.full_name.asc()
+    ).all()
+
+    sales_users = User.query.filter(
+        User.role == 'SALES',
+        User.is_active == 'YES'
+    ).order_by(
+        User.full_name.asc()
+    ).all()
+
+    return incharge_users, sales_users
 
 class Lead(db.Model):
 
@@ -2024,7 +2041,11 @@ class Lead(db.Model):
     )
 
     lead_incharge = db.Column(db.String(100), nullable=True)
-
+    sales_executive = db.Column(
+        db.String(100),
+        nullable=True,
+        index=True
+    )
     recent = db.Column(db.Text)
 
     status = db.Column(
@@ -2658,7 +2679,17 @@ class Proposal(db.Model):
     proposal_prepared_by = db.Column(db.String(100))
 
     proposal_shared_by = db.Column(db.String(100))
+    proposal_incharge = db.Column(
+        db.String(100),
+        nullable=True,
+        index=True
+    )
 
+    sales_executive = db.Column(
+        db.String(100),
+        nullable=True,
+        index=True
+    )
     status = db.Column(
         db.String(50),
         index=True
@@ -4376,6 +4407,215 @@ class ProductMedia(db.Model):
         db.Integer,
         db.ForeignKey("users.user_id"),
         nullable=True
+    )
+
+class WhatsAppAppointment(db.Model):
+
+    __tablename__ = "whatsapp_appointments"
+
+    appointment_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey("whatsapp_conversations.conversation_id"),
+        nullable=False,
+        index=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=True,
+        index=True
+    )
+
+    appointment_type = db.Column(
+        db.String(20),
+        nullable=False,
+        default="SERVICE"
+    )
+
+    requested_date = db.Column(
+        db.Date,
+        nullable=False
+    )
+
+    requested_slot = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    proposed_date = db.Column(
+        db.Date,
+        nullable=True
+    )
+
+    proposed_slot = db.Column(
+        db.String(20),
+        nullable=True
+    )
+
+    status = db.Column(
+        db.String(30),
+        nullable=False,
+        default="PENDING_EMPLOYEE",
+        index=True
+    )
+
+    employee_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True,
+        index=True
+    )
+
+    employee_note = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    customer_confirmed_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+class WhatsAppServiceReminder(db.Model):
+
+    __tablename__ = "whatsapp_service_reminders"
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "client_id",
+            "service_due_date",
+            name="uq_whatsapp_service_reminder_cycle"
+        ),
+    )
+
+    reminder_id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=False,
+        index=True
+    )
+
+    service_due_date = db.Column(
+        db.Date,
+        nullable=False
+    )
+
+    recipient_phone = db.Column(
+        db.String(30),
+        nullable=False
+    )
+
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="PENDING"
+    )
+
+    wa_message_id = db.Column(
+        db.String(255),
+        nullable=True
+    )
+
+    sent_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    error = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    attempt_started_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+class WhatsAppFeedback(db.Model):
+
+    __tablename__ = "whatsapp_feedback"
+
+    feedback_id = db.Column(db.Integer, primary_key=True)
+
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey("whatsapp_conversations.conversation_id"),
+        nullable=False,
+        index=True
+    )
+
+    client_id = db.Column(
+        db.Integer,
+        db.ForeignKey("client.client_id"),
+        nullable=True
+    )
+
+    employee_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.user_id"),
+        nullable=True
+    )
+
+    status = db.Column(
+        db.String(30),
+        nullable=False,
+        default="PENDING",
+        index=True
+    )
+
+    rating = db.Column(db.Integer, nullable=True)
+    comment = db.Column(db.Text, nullable=True)
+
+    requested_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    responded_at = db.Column(db.DateTime, nullable=True)
+    comment_received_at = db.Column(db.DateTime, nullable=True)
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
     )
 
 @app.route('/')
@@ -9134,9 +9374,33 @@ def archive_record_action(source_module, record_id):
 
     record = model.query.get_or_404(record_id)
 
-    if not can_access_archived_record(
-        source_module,
-        record
+    assigned_access = (
+
+        source_module == 'LEAD'
+        and (
+            record.lead_incharge == session.get('username')
+            or record.sales_executive == session.get('username')
+        )
+
+    ) or (
+
+        source_module == 'PROPOSAL'
+        and (
+            record.proposal_incharge == session.get('username')
+            or record.sales_executive == session.get('username')
+        )
+
+    )
+
+    if not (
+
+        can_access_archived_record(
+            source_module,
+            record
+        )
+
+        or assigned_access
+
     ):
         flash('You do not have permission to move this record.', 'danger')
         return redirect(url_for('dashboard'))
@@ -9304,7 +9568,9 @@ def create_proposal_from_lead(lead, form_data):
         next_action=lead.next_action,
 
         proposal_shared_by=proposal_shared_by,
+        proposal_incharge=lead.lead_incharge,
 
+        sales_executive=lead.sales_executive,
         date_of_last_followup=date_of_last_followup,
 
         next_to_call=next_to_call,
@@ -9346,12 +9612,46 @@ def add_lead():
         )
 
     if request.method == 'POST':
+
+        incharge_users, sales_users = get_lead_assignment_users()
+
+        valid_incharges = {
+            user.username for user in incharge_users
+        }
+
+        valid_sales_users = {
+            user.username for user in sales_users
+        }
+
+        lead_incharge = request.form.get(
+            'lead_incharge', ''
+        ).strip()
+
+        sales_executive = request.form.get(
+            'sales_executive', ''
+        ).strip()
+
+        if not lead_incharge or lead_incharge not in valid_incharges:
+            flash('Please select a valid Lead Incharge.')
+            return redirect(url_for('add_lead'))
+
+        if (
+            not sales_executive
+            or (
+                sales_executive not in valid_sales_users
+                and sales_executive not in (
+                    'Chirag',
+                    'Not Decided Yet'
+                )
+            )
+        ):
+            flash('Please select a valid Sales Executive.')
+            return redirect(url_for('add_lead'))
         name = request.form['name']
         company_name = request.form.get('company_name') or None
         reference = request.form['reference']
         location = request.form['location']
         phone = request.form['phone']
-        lead_incharge = request.form.get('lead_incharge')
         responses = request.form['responses']
         date_of_1st_followup = (
             datetime.strptime(
@@ -9391,6 +9691,7 @@ def add_lead():
             location=location,
             phone=phone,
             lead_incharge=lead_incharge,
+            sales_executive=sales_executive,
             responses=responses,
             date_of_1st_followup=date_of_1st_followup,
             next_to_call=next_to_call,
@@ -9533,6 +9834,8 @@ def add_lead():
 
                 Lead.record_owner == session["username"],
 
+                Lead.sales_executive == session["username"],
+
                 Lead.lead_id.in_(shared_ids)
 
             )
@@ -9574,6 +9877,8 @@ def add_lead():
             or_(
 
                 Lead.record_owner.in_(usernames),
+
+                Lead.lead_incharge == session["username"],
 
                 Lead.lead_id.in_(shared_ids)
 
@@ -9646,6 +9951,7 @@ def add_lead():
     owners = User.query.order_by(
         User.full_name
     ).all()
+    incharge_users, sales_users = get_lead_assignment_users()
 
     return render_template(
 
@@ -9654,7 +9960,8 @@ def add_lead():
         leads=all_leads,
 
         owners=owners,
-
+        incharge_users=incharge_users,
+        sales_users=sales_users,
         admin_view=(
             session.get('role')
             == 'ADMIN'
@@ -9702,6 +10009,14 @@ def lead_details(lead_id):
         or
 
         shared
+
+        or
+
+        lead.lead_incharge == session.get('username')
+
+        or
+
+        lead.sales_executive == session.get('username')
 
     ):
 
@@ -9752,6 +10067,14 @@ def edit_lead(lead_id):
 
         shared
 
+        or
+
+        lead.lead_incharge == session.get('username')
+
+        or
+
+        lead.sales_executive == session.get('username')
+
     ):
 
         return redirect(
@@ -9760,9 +10083,45 @@ def edit_lead(lead_id):
 
         )
 
-
     if request.method == 'POST':
+        incharge_users, sales_users = get_lead_assignment_users()
 
+        valid_incharges = {
+            user.username for user in incharge_users
+        }
+
+        valid_sales_users = {
+            user.username for user in sales_users
+        }
+
+        lead_incharge = request.form.get(
+            'lead_incharge', ''
+        ).strip()
+
+        sales_executive = request.form.get(
+            'sales_executive', ''
+        ).strip()
+
+        if not lead_incharge or lead_incharge not in valid_incharges:
+            flash('Please select a valid Lead Incharge.')
+            return redirect(
+                url_for('edit_lead', lead_id=lead_id)
+            )
+
+        if (
+            not sales_executive
+            or (
+                sales_executive not in valid_sales_users
+                and sales_executive not in (
+                    'Chirag',
+                    'Not Decided Yet'
+                )
+            )
+        ):
+            flash('Please select a valid Sales Executive.')
+            return redirect(
+                url_for('edit_lead', lead_id=lead_id)
+            )
         lead.name = request.form.get(
             'name'
         )
@@ -9781,9 +10140,9 @@ def edit_lead(lead_id):
             'phone'
         )
 
-        lead.lead_incharge = request.form.get(
-            'lead_incharge'
-        )
+        lead.lead_incharge = lead_incharge
+
+        lead.sales_executive = sales_executive
 
         lead.responses = request.form.get(
             'responses'
@@ -9954,11 +10313,13 @@ def edit_lead(lead_id):
         module_name="LEAD",
         record_id=lead.lead_id
     ).first()
-
+    incharge_users, sales_users = get_lead_assignment_users()
     return render_template(
         'edit_lead.html',
         lead=lead,
         owners=User.query.order_by(User.full_name).all(),
+        incharge_users=incharge_users,
+        sales_users=sales_users,
         shared_user=shared_user
         )
 
@@ -9971,7 +10332,27 @@ def request_delete_lead(lead_id):
     lead = Lead.query.get_or_404(
         lead_id
     )
+    if not (
 
+        session.get('role') == 'ADMIN'
+
+        or can_access_record(lead.record_owner)
+
+        or lead.lead_incharge == session.get('username')
+
+        or lead.sales_executive == session.get('username')
+
+        or RecordSharing.query.filter_by(
+            module_name="LEAD",
+            record_id=lead.lead_id,
+            cohost_username=session.get('username')
+        ).first()
+
+    ):
+
+        return redirect(
+            url_for('dashboard')
+        )
     # ADMIN -> DELETE DIRECTLY
     if session.get(
         'role'
@@ -14180,14 +14561,46 @@ def add_proposal():
         required_fields = {
             'proposal_shared_by': 'Proposal Shared By',
             'date_of_last_followup': 'Date Of Last Followup',
-            'next_to_call': 'Next To Call'
+            'next_to_call': 'Next To Call',
+            'proposal_incharge': 'Proposal Incharge',
+            'sales_executive': 'Sales Executive'
         }
 
         for field, label in required_fields.items():
             if not request.form.get(field, '').strip():
                 flash(f'{label} is required.')
                 return redirect(url_for('add_proposal'))
+        incharge_users, sales_users = get_lead_assignment_users()
 
+        valid_incharges = {
+            user.username for user in incharge_users
+        }
+
+        valid_sales_users = {
+            user.username for user in sales_users
+        }
+
+        proposal_incharge = request.form.get(
+            'proposal_incharge', ''
+        ).strip()
+
+        sales_executive = request.form.get(
+            'sales_executive', ''
+        ).strip()
+
+        if proposal_incharge not in valid_incharges:
+            flash('Please select a valid Proposal Incharge.')
+            return redirect(url_for('add_proposal'))
+
+        if (
+            sales_executive not in valid_sales_users
+            and sales_executive not in (
+                'Chirag',
+                'Not Decided Yet'
+            )
+        ):
+            flash('Please select a valid Sales Executive.')
+            return redirect(url_for('add_proposal'))
         meeting_id = (
             int(request.form['meeting_id'])
             if request.form.get('meeting_id')
@@ -14552,7 +14965,9 @@ def add_proposal():
 
             proposal_shared_by=
                 proposal_shared_by,
+            proposal_incharge=proposal_incharge,
 
+            sales_executive=sales_executive,
             status=status,
 
             date_of_last_followup=
@@ -14642,9 +15057,15 @@ def add_proposal():
 
     if session.get('role') == 'SALES':
 
-        base_query = Proposal.query.filter_by(
+        base_query = Proposal.query.filter(
 
-            record_owner=session['username']
+            db.or_(
+
+                Proposal.record_owner == session['username'],
+
+                Proposal.sales_executive == session['username']
+
+            )
 
         )
 
@@ -14666,9 +15087,11 @@ def add_proposal():
 
         base_query = Proposal.query.filter(
 
-            Proposal.record_owner.in_(
+            db.or_(
 
-                usernames
+                Proposal.record_owner.in_(usernames),
+
+                Proposal.proposal_incharge == session['username']
 
             )
 
@@ -14802,6 +15225,7 @@ def add_proposal():
     else:
 
         all_drawings = Drawing.query.all()
+    incharge_users, sales_users = get_lead_assignment_users()
     return render_template(
 
         'add_proposal.html',
@@ -14811,6 +15235,10 @@ def add_proposal():
         meetings=all_meetings,
 
         drawings=all_drawings,
+
+        incharge_users=incharge_users,
+
+        sales_users=sales_users,
 
         admin_view=(
 
@@ -15170,9 +15598,17 @@ def edit_proposal(proposal_id):
     proposal = Proposal.query.get_or_404(
         proposal_id
     )
-    if not can_access_record(
+    if not (
 
-        proposal.record_owner
+        can_access_record(proposal.record_owner)
+
+        or
+
+        proposal.proposal_incharge == session.get('username')
+
+        or
+
+        proposal.sales_executive == session.get('username')
 
     ):
 
@@ -15255,7 +15691,9 @@ def edit_proposal(proposal_id):
         required_fields = {
             'proposal_shared_by': 'Proposal Shared By',
             'date_of_last_followup': 'Date Of Last Followup',
-            'next_to_call': 'Next To Call'
+            'next_to_call': 'Next To Call',
+            'proposal_incharge': 'Proposal Incharge',
+            'sales_executive': 'Sales Executive'
         }
 
         for field, label in required_fields.items():
@@ -15267,7 +15705,47 @@ def edit_proposal(proposal_id):
                         proposal_id=proposal_id
                     )
                 )
+        incharge_users, sales_users = get_lead_assignment_users()
 
+        valid_incharges = {
+            user.username for user in incharge_users
+        }
+
+        valid_sales_users = {
+            user.username for user in sales_users
+        }
+
+        proposal_incharge = request.form.get(
+            'proposal_incharge', ''
+        ).strip()
+
+        sales_executive = request.form.get(
+            'sales_executive', ''
+        ).strip()
+
+        if proposal_incharge not in valid_incharges:
+            flash('Please select a valid Proposal Incharge.')
+            return redirect(
+                url_for(
+                    'edit_proposal',
+                    proposal_id=proposal_id
+                )
+            )
+
+        if (
+            sales_executive not in valid_sales_users
+            and sales_executive not in (
+                'Chirag',
+                'Not Decided Yet'
+            )
+        ):
+            flash('Please select a valid Sales Executive.')
+            return redirect(
+                url_for(
+                    'edit_proposal',
+                    proposal_id=proposal_id
+                )
+            )
         proposal.meeting_id = (
             int(request.form['meeting_id'])
             if request.form.get('meeting_id')
@@ -15516,6 +15994,9 @@ def edit_proposal(proposal_id):
         proposal.proposal_shared_by = request.form.get(
             'proposal_shared_by'
         )
+        proposal.proposal_incharge = proposal_incharge
+
+        proposal.sales_executive = sales_executive
         proposal.status = request.form.get(
             'status'
         )
@@ -15624,13 +16105,16 @@ def edit_proposal(proposal_id):
                 'add_proposal'
             )
         )
+    incharge_users, sales_users = get_lead_assignment_users()
 
     return render_template(
         'edit_proposal.html',
         proposal=proposal,
         meetings=all_meetings,
         drawings=all_drawings,
-        current_gst=float(proposal.gst_percentage or 18)
+        current_gst=float(proposal.gst_percentage or 18),
+        incharge_users=incharge_users,
+        sales_users=sales_users
     )
 
 @app.route(
@@ -15642,7 +16126,21 @@ def request_delete_proposal(proposal_id):
     proposal = Proposal.query.get_or_404(
         proposal_id
     )
+    if not (
 
+        session.get('role') == 'ADMIN'
+
+        or can_access_record(proposal.record_owner)
+
+        or proposal.proposal_incharge == session.get('username')
+
+        or proposal.sales_executive == session.get('username')
+
+    ):
+
+        return redirect(
+            url_for('dashboard')
+        )
     # ADMIN -> DELETE DIRECTLY
     if session.get(
         'role'
@@ -21557,27 +22055,7 @@ def commercial_leads():
 
         )
 
-    commercial_users = User.query.filter_by(
-
-        role='COMMERCIALS'
-
-    ).all()
-
-    usernames = [
-
-        user.username
-
-        for user in commercial_users
-
-    ]
-
-    query = Lead.query.filter(
-
-        Lead.record_owner.in_(
-            usernames
-        )
-
-    )
+    query = Lead.query
     query = query.filter(
         or_(
             Lead.status.is_(None),
@@ -21653,7 +22131,7 @@ def commercial_leads():
         User.full_name
 
     ).all()
-
+    incharge_users, sales_users = get_lead_assignment_users()
     return render_template(
 
         'add_lead.html',
@@ -21661,7 +22139,9 @@ def commercial_leads():
         leads=leads,
 
         owners=owners,
+        incharge_users=incharge_users,
 
+        sales_users=sales_users,
         admin_view=(
             session.get('role')
             == 'ADMIN'
@@ -21684,29 +22164,7 @@ def commercial_meetings():
             url_for('dashboard')
         )
 
-    commercial_users = User.query.filter_by(
-
-        role='COMMERCIALS'
-
-    ).all()
-
-    usernames = [
-
-        user.username
-
-        for user in commercial_users
-
-    ]
-
-    query = Meeting.query.filter(
-
-        Meeting.record_owner.in_(
-
-            usernames
-
-        )
-
-    )
+    query = Meeting.query
     query = query.filter(
         ~Meeting.meeting_id.in_(
             db.session.query(
@@ -21752,16 +22210,7 @@ def commercial_meetings():
 
     ).all()
 
-    leads = Lead.query.filter(
-
-        Lead.record_owner.in_(
-
-            usernames
-
-        )
-
-    ).all()
-
+    leads = Lead.query.all()
     return render_template(
 
         'add_meeting.html',
@@ -21889,24 +22338,7 @@ def commercial_proposals():
             url_for('dashboard')
         )
 
-    commercial_users = User.query.filter_by(
-        role='COMMERCIALS'
-    ).all()
-
-    usernames = [
-        user.username
-        for user in commercial_users
-    ]
-
-    query = Proposal.query.filter(
-
-    Proposal.record_owner.in_(
-
-        usernames
-
-    )
-
-)
+    query = Proposal.query
 
     query = apply_export_filters(
 
@@ -21966,18 +22398,10 @@ def commercial_proposals():
 
     ).all()
 
-    meetings = Meeting.query.filter(
-        Meeting.record_owner.in_(
-            usernames
-        )
-    ).all()
+    meetings = Meeting.query.all()
 
-    drawings = Drawing.query.filter(
-        Drawing.record_owner.in_(
-            usernames
-        )
-    ).all()
-
+    drawings = Drawing.query.all()
+    incharge_users, sales_users = get_lead_assignment_users()
     return render_template(
 
         'add_proposal.html',
@@ -21987,7 +22411,9 @@ def commercial_proposals():
         meetings=meetings,
 
         drawings=drawings,
+        incharge_users=incharge_users,
 
+        sales_users=sales_users,
         admin_view=(
 
             session.get('role')
@@ -27107,214 +27533,6 @@ def optimize_route():
 
     })
 
-class WhatsAppAppointment(db.Model):
-
-    __tablename__ = "whatsapp_appointments"
-
-    appointment_id = db.Column(
-        db.Integer,
-        primary_key=True
-    )
-
-    conversation_id = db.Column(
-        db.Integer,
-        db.ForeignKey("whatsapp_conversations.conversation_id"),
-        nullable=False,
-        index=True
-    )
-
-    client_id = db.Column(
-        db.Integer,
-        db.ForeignKey("client.client_id"),
-        nullable=True,
-        index=True
-    )
-
-    appointment_type = db.Column(
-        db.String(20),
-        nullable=False,
-        default="SERVICE"
-    )
-
-    requested_date = db.Column(
-        db.Date,
-        nullable=False
-    )
-
-    requested_slot = db.Column(
-        db.String(20),
-        nullable=False
-    )
-
-    proposed_date = db.Column(
-        db.Date,
-        nullable=True
-    )
-
-    proposed_slot = db.Column(
-        db.String(20),
-        nullable=True
-    )
-
-    status = db.Column(
-        db.String(30),
-        nullable=False,
-        default="PENDING_EMPLOYEE",
-        index=True
-    )
-
-    employee_id = db.Column(
-        db.Integer,
-        db.ForeignKey("users.user_id"),
-        nullable=True,
-        index=True
-    )
-
-    employee_note = db.Column(
-        db.Text,
-        nullable=True
-    )
-
-    customer_confirmed_at = db.Column(
-        db.DateTime,
-        nullable=True
-    )
-
-    created_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=datetime.utcnow
-    )
-
-    updated_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=datetime.utcnow,
-        onupdate=datetime.utcnow
-    )
-
-class WhatsAppServiceReminder(db.Model):
-
-    __tablename__ = "whatsapp_service_reminders"
-
-    __table_args__ = (
-        db.UniqueConstraint(
-            "client_id",
-            "service_due_date",
-            name="uq_whatsapp_service_reminder_cycle"
-        ),
-    )
-
-    reminder_id = db.Column(
-        db.Integer,
-        primary_key=True
-    )
-
-    client_id = db.Column(
-        db.Integer,
-        db.ForeignKey("client.client_id"),
-        nullable=False,
-        index=True
-    )
-
-    service_due_date = db.Column(
-        db.Date,
-        nullable=False
-    )
-
-    recipient_phone = db.Column(
-        db.String(30),
-        nullable=False
-    )
-
-    status = db.Column(
-        db.String(20),
-        nullable=False,
-        default="PENDING"
-    )
-
-    wa_message_id = db.Column(
-        db.String(255),
-        nullable=True
-    )
-
-    sent_at = db.Column(
-        db.DateTime,
-        nullable=True
-    )
-
-    error = db.Column(
-        db.Text,
-        nullable=True
-    )
-
-    created_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=datetime.utcnow
-    )
-
-    attempt_started_at = db.Column(
-        db.DateTime,
-        nullable=True
-    )
-
-class WhatsAppFeedback(db.Model):
-
-    __tablename__ = "whatsapp_feedback"
-
-    feedback_id = db.Column(db.Integer, primary_key=True)
-
-    conversation_id = db.Column(
-        db.Integer,
-        db.ForeignKey("whatsapp_conversations.conversation_id"),
-        nullable=False,
-        index=True
-    )
-
-    client_id = db.Column(
-        db.Integer,
-        db.ForeignKey("client.client_id"),
-        nullable=True
-    )
-
-    employee_id = db.Column(
-        db.Integer,
-        db.ForeignKey("users.user_id"),
-        nullable=True
-    )
-
-    status = db.Column(
-        db.String(30),
-        nullable=False,
-        default="PENDING",
-        index=True
-    )
-
-    rating = db.Column(db.Integer, nullable=True)
-    comment = db.Column(db.Text, nullable=True)
-
-    requested_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=datetime.utcnow
-    )
-
-    responded_at = db.Column(db.DateTime, nullable=True)
-    comment_received_at = db.Column(db.DateTime, nullable=True)
-
-    created_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=datetime.utcnow
-    )
-
-    updated_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=datetime.utcnow,
-        onupdate=datetime.utcnow
-    )
 
 @app.route("/admin/service-reminders")
 def admin_service_reminders():

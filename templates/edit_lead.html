@@ -218,18 +218,68 @@
                           class="form-control">{{ lead.next_action }}</textarea>
 
             </div>
-            
-            <div class="mb-3">
 
-                <label class="form-label">
-                    Lead Incharge <span class="text-danger">*</span>
-                </label>
+            <div class="row">
 
-                <input type="text"
-                       name="lead_incharge"
-                       class="form-control"
-                       value="{{ lead.lead_incharge or '' }}"
-                       required>
+                <div class="col-md-6 mb-3">
+
+                    <label class="form-label">
+                        Lead Incharge <span class="text-danger">*</span>
+                    </label>
+
+                    <select name="lead_incharge"
+                            class="form-select"
+                            required>
+
+                        <option value="">Select Lead Incharge</option>
+
+                        {% for user in incharge_users %}
+
+                            <option value="{{ user.username }}"
+                                {% if lead.lead_incharge == user.username %}selected{% endif %}>
+                                {{ user.full_name }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </div>
+
+                <div class="col-md-6 mb-3">
+
+                    <label class="form-label">
+                        Sales Executive <span class="text-danger">*</span>
+                    </label>
+
+                    <select name="sales_executive"
+                            class="form-select"
+                            required>
+
+                        <option value="">Select Sales Executive</option>
+
+                        {% for user in sales_users %}
+
+                            <option value="{{ user.username }}"
+                                {% if lead.sales_executive == user.username %}selected{% endif %}>
+                                {{ user.full_name }}
+                            </option>
+
+                        {% endfor %}
+
+                        <option value="Chirag"
+                            {% if lead.sales_executive == 'Chirag' %}selected{% endif %}>
+                            Chirag
+                        </option>
+
+                        <option value="Not Decided Yet"
+                            {% if lead.sales_executive == 'Not Decided Yet' %}selected{% endif %}>
+                            Not Decided Yet
+                        </option>
+
+                    </select>
+
+                </div>
 
             </div>
 

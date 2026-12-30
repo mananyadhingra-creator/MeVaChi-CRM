@@ -1057,6 +1057,60 @@
                     </div>
 
                 </div>
+                <div class="row">
+
+                    <div class="col-md-6 mb-3">
+
+                        <label class="form-label">
+                            Proposal Incharge <span class="text-danger">*</span>
+                        </label>
+
+                        <select name="proposal_incharge"
+                                class="form-select"
+                                required>
+
+                            <option value="">Select Proposal Incharge</option>
+
+                            {% for user in incharge_users %}
+
+                                <option value="{{ user.username }}">
+                                    {{ user.full_name }}
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+                    <div class="col-md-6 mb-3">
+
+                        <label class="form-label">
+                            Sales Executive <span class="text-danger">*</span>
+                        </label>
+
+                        <select name="sales_executive"
+                                class="form-select"
+                                required>
+
+                            <option value="">Select Sales Executive</option>
+
+                            {% for user in sales_users %}
+
+                                <option value="{{ user.username }}">
+                                    {{ user.full_name }}
+                                </option>
+
+                            {% endfor %}
+
+                            <option value="Chirag">Chirag</option>
+                            <option value="Not Decided Yet">Not Decided Yet</option>
+
+                        </select>
+
+                    </div>
+
+                </div>
 
                 <div class="mb-3">
 
@@ -1332,6 +1386,8 @@
                     <th>Company Name</th>
                     <th>Final Amount</th>
                     <th>Proposal Shared By</th>
+                    <th>Proposal Incharge</th>
+                    <th>Sales Executive</th>
                     <th>Date Of Last Followup</th>
                     <th>Status</th>
                     <th>Remarks</th>
@@ -1353,6 +1409,8 @@
                     <td>{{ proposal.company_name or '' }}</td>
                     <td>{{ proposal.final_amount }}</td>
                     <td>{{ proposal.proposal_shared_by or '-' }}</td>
+                    <td>{{ proposal.proposal_incharge or '-' }}</td>
+                    <td>{{ proposal.sales_executive or '-' }}</td>
                     <td>{{ proposal.date_of_last_followup.strftime('%d-%m-%Y') if proposal.date_of_last_followup else '-' }}</td>
                     <td>{{ proposal.status }}</td>
                     <td>{{ proposal.remarks or '-' }}</td>

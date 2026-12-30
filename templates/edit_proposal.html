@@ -1056,7 +1056,69 @@
                     </div>
 
                 </div>
+                <div class="row">
 
+                    <div class="col-md-6 mb-3">
+
+                        <label class="form-label">
+                            Proposal Incharge <span class="text-danger">*</span>
+                        </label>
+
+                        <select name="proposal_incharge"
+                                class="form-select"
+                                required>
+
+                            <option value="">Select Proposal Incharge</option>
+
+                            {% for user in incharge_users %}
+
+                                <option value="{{ user.username }}"
+                                    {% if proposal.proposal_incharge == user.username %}selected{% endif %}>
+                                    {{ user.full_name }}
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+                    <div class="col-md-6 mb-3">
+
+                        <label class="form-label">
+                            Sales Executive <span class="text-danger">*</span>
+                        </label>
+
+                        <select name="sales_executive"
+                                class="form-select"
+                                required>
+
+                            <option value="">Select Sales Executive</option>
+
+                            {% for user in sales_users %}
+
+                                <option value="{{ user.username }}"
+                                    {% if proposal.sales_executive == user.username %}selected{% endif %}>
+                                    {{ user.full_name }}
+                                </option>
+
+                            {% endfor %}
+
+                            <option value="Chirag"
+                                {% if proposal.sales_executive == 'Chirag' %}selected{% endif %}>
+                                Chirag
+                            </option>
+
+                            <option value="Not Decided Yet"
+                                {% if proposal.sales_executive == 'Not Decided Yet' %}selected{% endif %}>
+                                Not Decided Yet
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                </div>
                 <div class="mb-3">
 
                     <label class="form-label">

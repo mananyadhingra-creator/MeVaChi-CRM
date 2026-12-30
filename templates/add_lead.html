@@ -224,16 +224,58 @@
 
             </div>
 
-            <div class="mb-3">
+            <div class="row">
 
-                <label class="form-label">
-                    Lead Incharge <span class="text-danger">*</span>
-                </label>
+                <div class="col-md-6 mb-3">
 
-                <input type="text"
-                       name="lead_incharge"
-                       class="form-control"
-                       required>
+                    <label class="form-label">
+                        Lead Incharge <span class="text-danger">*</span>
+                    </label>
+
+                    <select name="lead_incharge"
+                            class="form-select"
+                            required>
+
+                        <option value="">Select Lead Incharge</option>
+
+                        {% for user in incharge_users %}
+
+                            <option value="{{ user.username }}">
+                                {{ user.full_name }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </div>
+
+                <div class="col-md-6 mb-3">
+
+                    <label class="form-label">
+                        Sales Executive <span class="text-danger">*</span>
+                    </label>
+
+                    <select name="sales_executive"
+                            class="form-select"
+                            required>
+
+                        <option value="">Select Sales Executive</option>
+
+                        {% for user in sales_users %}
+
+                            <option value="{{ user.username }}">
+                                {{ user.full_name }}
+                            </option>
+
+                        {% endfor %}
+
+                        <option value="Chirag">Chirag</option>
+                        <option value="Not Decided Yet">Not Decided Yet</option>
+
+                    </select>
+
+                </div>
 
             </div>
 
@@ -520,7 +562,7 @@
                     <th>Phone</th>
 
                     <th>Lead Incharge</th>
-
+                    <th>Sales Executive</th>
                     <th>Next To Call</th>
 
                     <th>Recent Remarks</th>
@@ -548,7 +590,7 @@
                     <td>{% set phone_link = lead.phone | phone_e164 %}{% if phone_link %}<a href="tel:{{ phone_link }}">{{ lead.phone }}</a>{% else %}{{ lead.phone }}{% endif %}</td>
 
                     <td>{{ lead.lead_incharge or '' }}</td>
-
+                    <td>{{ lead.sales_executive or '' }}</td>
                     <td>{{ lead.next_to_call }}</td>
 
                     <td>{{ lead.recent }}</td>
