@@ -1126,10 +1126,18 @@
                         Status
 
                     </label>
-
                     <select
                         name="status"
                         class="form-select">
+
+                        <option value=""
+                            {% if not proposal.status %}
+                            selected
+                            {% endif %}>
+
+                            Select Status
+
+                        </option>
 
                         <option value="Drafting"
                             {% if proposal.status == 'Drafting' %}
