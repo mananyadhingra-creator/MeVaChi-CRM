@@ -465,9 +465,9 @@
 
                 </th>
 
-                <td>
+                <td style="white-space: pre-line;">
 
-                    {{ meeting.final_remarks }}
+                    {{ meeting.final_remarks or '-' }}
 
                 </td>
 
@@ -481,9 +481,9 @@
 
                 </th>
 
-                <td>
+                <td style="white-space: pre-line;">
 
-                    {{ meeting.remarks }}
+                    {{ meeting.remarks or '-' }}
 
                 </td>
 
@@ -805,7 +805,7 @@
 
                                                 <hr>
 
-                                                {{ item.remarks or "-" }}
+                                                <div style="white-space: pre-line;">{{ item.remarks or "-" }}</div>
 
                                             </div>
 
@@ -815,7 +815,7 @@
 
                                                 <hr>
 
-                                                {{ item.final_remarks or "-" }}
+                                                <div style="white-space: pre-line;">{{ item.final_remarks or "-" }}</div>
 
                                             </div>
 

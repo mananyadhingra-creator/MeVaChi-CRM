@@ -619,28 +619,48 @@
             <div class="mb-3">
 
                 <label class="form-label">
-
-                    Final Remarks
-
+                    Previous Final Remarks
                 </label>
 
-                <textarea name="final_remarks"
+                <textarea class="form-control"
+                          rows="5"
+                          readonly>{{ editing_record.final_remarks or '' }}</textarea>
+
+            </div>
+
+            <div class="mb-3">
+
+                <label class="form-label">
+                    Add New Final Remark
+                </label>
+
+                <textarea name="new_final_remarks"
                           rows="3"
-                          class="form-control">{{ editing_record.final_remarks }}</textarea>
+                          class="form-control"></textarea>
 
             </div>
 
             <div class="mb-4">
 
                 <label class="form-label">
-
-                    Remarks
-
+                    Previous Remarks
                 </label>
 
-                <textarea name="remarks"
+                <textarea class="form-control"
+                          rows="5"
+                          readonly>{{ editing_record.remarks or '' }}</textarea>
+
+            </div>
+
+            <div class="mb-4">
+
+                <label class="form-label">
+                    Add New Remark
+                </label>
+
+                <textarea name="new_remarks"
                           rows="3"
-                          class="form-control">{{ editing_record.remarks }}</textarea>
+                          class="form-control"></textarea>
 
             </div>
 

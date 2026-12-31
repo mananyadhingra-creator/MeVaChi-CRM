@@ -9682,7 +9682,16 @@ def add_lead():
         next_action = request.form.get(
             'next_action'
         )
-        recent = request.form['recent']
+        recent_text = request.form.get(
+            'recent',
+            ''
+        ).strip()
+
+        recent = (
+            f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] {recent_text}"
+            if recent_text
+            else None
+        )
 
         lead = Lead(
             name=name,
@@ -10059,29 +10068,27 @@ def edit_lead(lead_id):
 
     ).first()
 
-    if not (
 
-        can_access_record(lead.record_owner)
+    role = session.get('role')
+    username = session.get('username')
 
-        or
+    if role == 'ADMIN':
+        pass
 
-        shared
+    elif role == 'COMMERCIALS':
+        if not can_access_record(lead.record_owner):
+            return redirect(url_for('dashboard'))
 
-        or
+    elif role == 'SALES':
+        if not (
+            lead.record_owner == username
+            or lead.sales_executive == username
+        ):
+            return redirect(url_for('dashboard'))
 
-        lead.lead_incharge == session.get('username')
+    else:
+        return redirect(url_for('dashboard'))
 
-        or
-
-        lead.sales_executive == session.get('username')
-
-    ):
-
-        return redirect(
-
-            url_for("dashboard")
-
-        )
 
     if request.method == 'POST':
         incharge_users, sales_users = get_lead_assignment_users()
@@ -10149,9 +10156,25 @@ def edit_lead(lead_id):
         )
 
 
-        lead.recent = request.form.get(
-            'recent'
-        )
+        new_recent = request.form.get(
+            'new_recent',
+            ''
+        ).strip()
+
+        if new_recent:
+            timestamp = datetime.now(
+                ZoneInfo('Asia/Kolkata')
+            ).strftime('%d-%b-%y %I:%M %p')
+
+            timestamped_remark = (
+                f"[{timestamp}] {new_recent}"
+            )
+
+            lead.recent = (
+                f"{lead.recent.rstrip()}\n{timestamped_remark}"
+                if lead.recent and lead.recent.strip()
+                else timestamped_remark
+            )
         selected_status = request.form.get(
             'status',
             ''
@@ -10332,27 +10355,25 @@ def request_delete_lead(lead_id):
     lead = Lead.query.get_or_404(
         lead_id
     )
-    if not (
+    role = session.get('role')
+    username = session.get('username')
 
-        session.get('role') == 'ADMIN'
+    if role == 'ADMIN':
+        pass
 
-        or can_access_record(lead.record_owner)
+    elif role == 'COMMERCIALS':
+        if not can_access_record(lead.record_owner):
+            return redirect(url_for('dashboard'))
 
-        or lead.lead_incharge == session.get('username')
+    elif role == 'SALES':
+        if not (
+            lead.record_owner == username
+            or lead.sales_executive == username
+        ):
+            return redirect(url_for('dashboard'))
 
-        or lead.sales_executive == session.get('username')
-
-        or RecordSharing.query.filter_by(
-            module_name="LEAD",
-            record_id=lead.lead_id,
-            cohost_username=session.get('username')
-        ).first()
-
-    ):
-
-        return redirect(
-            url_for('dashboard')
-        )
+    else:
+        return redirect(url_for('dashboard'))
     # ADMIN -> DELETE DIRECTLY
     if session.get(
         'role'
@@ -10714,17 +10735,23 @@ def add_meeting():
 
         )
 
-        remarks_list = request.form.getlist(
+        remarks_list = [
+            (
+                f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] {remark.strip()}"
+                if remark and remark.strip()
+                else None
+            )
+            for remark in request.form.getlist('remarks[]')
+        ]
 
-            'remarks[]'
-
-        )
-
-        final_remarks_list = request.form.getlist(
-
-            'final_remarks[]'
-
-        )
+        final_remarks_list = [
+            (
+                f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] {remark.strip()}"
+                if remark and remark.strip()
+                else None
+            )
+            for remark in request.form.getlist('final_remarks[]')
+        ]
 
         # ===========================
         # CREATE MASTER MEETING
@@ -11423,19 +11450,22 @@ def edit_meeting(
 
     ).first()
 
-    if not (
+    role = session.get('role')
+    username = session.get('username')
 
-        can_access_record(meeting.record_owner)
+    if role == 'ADMIN':
+        pass
 
-        or
+    elif role == 'COMMERCIALS':
+        if not can_access_record(meeting.record_owner):
+            return redirect(url_for('dashboard'))
 
-        shared
+    elif role == 'SALES':
+        if meeting.record_owner != username:
+            return redirect(url_for('dashboard'))
 
-    ):
-
-        return redirect(
-            url_for("dashboard")
-        )
+    else:
+        return redirect(url_for('dashboard'))
 
     history = MeetingHistory.query.filter_by(
 
@@ -11722,7 +11752,44 @@ def edit_meeting(
             )
 
         }
+        new_final_remark = request.form.get(
+            'new_final_remarks',
+            ''
+        ).strip()
 
+        new_remark = request.form.get(
+            'new_remarks',
+            ''
+        ).strip()
+
+        timestamp = datetime.now(
+            ZoneInfo('Asia/Kolkata')
+        ).strftime('%d-%b-%y %I:%M %p')
+
+        edited_final_remarks = editing_record.final_remarks or ''
+        edited_remarks = editing_record.remarks or ''
+
+        if new_final_remark:
+            timestamped_final_remark = (
+                f"[{timestamp}] {new_final_remark}"
+            )
+
+            edited_final_remarks = (
+                f"{edited_final_remarks.rstrip()}\n{timestamped_final_remark}"
+                if edited_final_remarks.strip()
+                else timestamped_final_remark
+            )
+
+        if new_remark:
+            timestamped_remark = (
+                f"[{timestamp}] {new_remark}"
+            )
+
+            edited_remarks = (
+                f"{edited_remarks.rstrip()}\n{timestamped_remark}"
+                if edited_remarks.strip()
+                else timestamped_remark
+            )
         edited_meeting = {
 
             'name': request.form.get(
@@ -11909,17 +11976,9 @@ def edit_meeting(
                 'next_action'
             ),
 
-            'final_remarks': request.form.get(
+            'final_remarks': edited_final_remarks,
 
-                'final_remarks'
-
-            ),
-
-            'remarks': request.form.get(
-
-                'remarks'
-
-            )
+            'remarks': edited_remarks
 
         }
         meeting_list = []
@@ -12144,17 +12203,23 @@ def edit_meeting(
             'new_next_action[]'
         )
 
-        new_final_remarks = request.form.getlist(
+        new_final_remarks = [
+            (
+                f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] {remark.strip()}"
+                if remark and remark.strip()
+                else None
+            )
+            for remark in request.form.getlist('new_final_remarks[]')
+        ]
 
-            'new_final_remarks[]'
-
-        )
-
-        new_remarks = request.form.getlist(
-
-            'new_remarks[]'
-
-        )
+        new_remarks = [
+            (
+                f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] {remark.strip()}"
+                if remark and remark.strip()
+                else None
+            )
+            for remark in request.form.getlist('new_remarks[]')
+        ]
 
         for i in range(
 
@@ -12444,7 +12509,22 @@ def request_delete_meeting(meeting_id):
     meeting = Meeting.query.get_or_404(
         meeting_id
     )
+    role = session.get('role')
+    username = session.get('username')
 
+    if role == 'ADMIN':
+        pass
+
+    elif role == 'COMMERCIALS':
+        if not can_access_record(meeting.record_owner):
+            return redirect(url_for('dashboard'))
+
+    elif role == 'SALES':
+        if meeting.record_owner != username:
+            return redirect(url_for('dashboard'))
+
+    else:
+        return redirect(url_for('dashboard'))
     # ADMIN -> DELETE DIRECTLY
     if session.get(
         'role'
@@ -14821,7 +14901,16 @@ def add_proposal():
 
         status = request.form.get('status')
 
-        remarks = request.form.get('remarks')
+        remarks_text = request.form.get(
+            'remarks',
+            ''
+        ).strip()
+
+        remarks = (
+            f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] {remarks_text}"
+            if remarks_text
+            else None
+        )
 
         date_of_proposal_sent = request.form.get('date_of_proposal_sent')
         if date_of_proposal_sent:
@@ -15381,7 +15470,12 @@ def add_proposal_payment(proposal_id):
             payment_amount=payment_amount,
             payment_mode=payment_mode,
             transaction_reference=request.form.get('transaction_reference', '').strip(),
-            remarks=request.form.get('remarks', '').strip(),
+            remarks=(
+                f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] "
+                f"{request.form.get('remarks', '').strip()}"
+                if request.form.get('remarks', '').strip()
+                else None
+            ),
             created_by=session.get('username', 'Unknown'),
             collected_by=collected_by
         )
@@ -15439,7 +15533,25 @@ def edit_proposal_payment(payment_id):
         payment.transaction_reference = request.form.get(
             'transaction_reference', ''
         ).strip()
-        payment.remarks = request.form.get('remarks', '').strip()
+        new_remarks = request.form.get(
+            'new_remarks',
+            ''
+        ).strip()
+
+        if new_remarks:
+            timestamp = datetime.now(
+                ZoneInfo('Asia/Kolkata')
+            ).strftime('%d-%b-%y %I:%M %p')
+
+            timestamped_remark = (
+                f"[{timestamp}] {new_remarks}"
+            )
+
+            payment.remarks = (
+                f"{payment.remarks.rstrip()}\n{timestamped_remark}"
+                if payment.remarks and payment.remarks.strip()
+                else timestamped_remark
+            )
         payment.collected_by = collected_by
 
         db.session.commit()
@@ -15598,25 +15710,27 @@ def edit_proposal(proposal_id):
     proposal = Proposal.query.get_or_404(
         proposal_id
     )
-    if not (
 
-        can_access_record(proposal.record_owner)
+    role = session.get('role')
+    username = session.get('username')
 
-        or
+    if role == 'ADMIN':
+        pass
 
-        proposal.proposal_incharge == session.get('username')
+    elif role == 'COMMERCIALS':
+        if not can_access_record(proposal.record_owner):
+            return redirect(url_for('dashboard'))
 
-        or
+    elif role == 'SALES':
+        if not (
+            proposal.record_owner == username
+            or proposal.sales_executive == username
+        ):
+            return redirect(url_for('dashboard'))
 
-        proposal.sales_executive == session.get('username')
+    else:
+        return redirect(url_for('dashboard'))
 
-    ):
-
-        return redirect(
-            url_for(
-                'dashboard'
-            )
-        )
     if session.get(
         'role'
     ) == 'SALES':
@@ -16000,9 +16114,25 @@ def edit_proposal(proposal_id):
         proposal.status = request.form.get(
             'status'
         )
-        proposal.remarks = request.form.get(
-            'remarks'
-        )
+        new_remarks = request.form.get(
+            'new_remarks',
+            ''
+        ).strip()
+
+        if new_remarks:
+            timestamp = datetime.now(
+                ZoneInfo('Asia/Kolkata')
+            ).strftime('%d-%b-%y %I:%M %p')
+
+            timestamped_remark = (
+                f"[{timestamp}] {new_remarks}"
+            )
+
+            proposal.remarks = (
+                f"{proposal.remarks.rstrip()}\n{timestamped_remark}"
+                if proposal.remarks and proposal.remarks.strip()
+                else timestamped_remark
+            )
         date_of_proposal_sent = request.form.get(
             'date_of_proposal_sent'
         )
@@ -16126,21 +16256,27 @@ def request_delete_proposal(proposal_id):
     proposal = Proposal.query.get_or_404(
         proposal_id
     )
-    if not (
 
-        session.get('role') == 'ADMIN'
+    role = session.get('role')
+    username = session.get('username')
 
-        or can_access_record(proposal.record_owner)
+    if role == 'ADMIN':
+        pass
 
-        or proposal.proposal_incharge == session.get('username')
+    elif role == 'COMMERCIALS':
+        if not can_access_record(proposal.record_owner):
+            return redirect(url_for('dashboard'))
 
-        or proposal.sales_executive == session.get('username')
+    elif role == 'SALES':
+        if not (
+            proposal.record_owner == username
+            or proposal.sales_executive == username
+        ):
+            return redirect(url_for('dashboard'))
 
-    ):
+    else:
+        return redirect(url_for('dashboard'))
 
-        return redirect(
-            url_for('dashboard')
-        )
     # ADMIN -> DELETE DIRECTLY
     if session.get(
         'role'
@@ -17232,8 +17368,11 @@ def add_payment(
             'transaction_reference'
         ),
 
-        remarks=request.form.get(
-            'remarks'
+        remarks=(
+            f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] "
+            f"{request.form.get('remarks', '').strip()}"
+            if request.form.get('remarks', '').strip()
+            else None
         ),
 
         created_by=session.get(
@@ -17300,11 +17439,19 @@ def add_payment(
     )
 
 @app.route(
-    '/delete-payment/<int:payment_id>'
+    '/edit-payment/<int:payment_id>',
+    methods=['POST']
 )
-def delete_payment(
-    payment_id
-):
+def edit_payment(payment_id):
+
+    if not has_access(
+        'ADMIN',
+        'SALES',
+        'COMMERCIALS'
+    ):
+        return redirect(
+            url_for('dashboard')
+        )
 
     payment = PaymentHistory.query.get_or_404(
         payment_id
@@ -17312,42 +17459,130 @@ def delete_payment(
 
     sale = payment.sale
 
-    db.session.delete(
-        payment
-    )
-
-    db.session.flush()
-
-    total_received = db.session.query(
-
-        db.func.coalesce(
-
-            db.func.sum(
-
-                PaymentHistory.payment_amount
-
-            ),
-
-            0
-
+    if not can_access_record(
+        sale.record_owner
+    ):
+        return redirect(
+            url_for('dashboard')
         )
 
+    payment.payment_date = datetime.strptime(
+        request.form.get('payment_date'),
+        '%Y-%m-%d'
+    ).date()
+
+    payment.payment_amount = request.form.get(
+        'payment_amount'
+    )
+
+    payment.payment_mode = request.form.get(
+        'payment_mode'
+    )
+
+    payment.transaction_reference = request.form.get(
+        'transaction_reference'
+    )
+
+    new_remarks = request.form.get(
+        'new_remarks',
+        ''
+    ).strip()
+
+    if new_remarks:
+        timestamp = datetime.now(
+            ZoneInfo('Asia/Kolkata')
+        ).strftime('%d-%b-%y %I:%M %p')
+
+        timestamped_remark = (
+            f"[{timestamp}] {new_remarks}"
+        )
+
+        payment.remarks = (
+            f"{payment.remarks.rstrip()}\n{timestamped_remark}"
+            if payment.remarks and payment.remarks.strip()
+            else timestamped_remark
+        )
+
+    total_received = db.session.query(
+        db.func.coalesce(
+            db.func.sum(
+                PaymentHistory.payment_amount
+            ),
+            0
+        )
     ).filter(
-
         PaymentHistory.sales_id == sale.sales_id
-
     ).scalar()
 
     sale.amount_received = total_received
 
     sale.amount_due = (
+        sale.total_revenue
+        -
+        total_received
+    )
 
+    db.session.commit()
+
+    flash('Payment updated.')
+
+    return redirect(
+        url_for(
+            'edit_sales',
+            sales_id=sale.sales_id
+        )
+    )
+
+
+@app.route(
+    '/delete-payment/<int:payment_id>',
+    methods=['POST']
+)
+def delete_payment(payment_id):
+
+    if not has_access(
+        'ADMIN',
+        'SALES',
+        'COMMERCIALS'
+    ):
+        return redirect(
+            url_for('dashboard')
+        )
+
+    payment = PaymentHistory.query.get_or_404(
+        payment_id
+    )
+
+    sale = payment.sale
+
+    if not can_access_record(
+        sale.record_owner
+    ):
+        return redirect(
+            url_for('dashboard')
+        )
+
+    db.session.delete(payment)
+
+    db.session.flush()
+
+    total_received = db.session.query(
+        db.func.coalesce(
+            db.func.sum(
+                PaymentHistory.payment_amount
+            ),
+            0
+        )
+    ).filter(
+        PaymentHistory.sales_id == sale.sales_id
+    ).scalar()
+
+    sale.amount_received = total_received
+
+    sale.amount_due = (
         sale.total_revenue or 0
-
     ) - (
-
         total_received or 0
-
     )
 
     db.session.commit()
@@ -17358,120 +17593,12 @@ def delete_payment(
     )
 
     return redirect(
-
         url_for(
-
             'edit_sales',
-
             sales_id=sale.sales_id
-
         )
-
     )
 
-@app.route(
-    '/edit-payment/<int:payment_id>',
-    methods=['POST']
-)
-def edit_payment(
-    payment_id
-):
-
-    payment = PaymentHistory.query.get_or_404(
-
-        payment_id
-
-    )
-
-    sale = payment.sale
-
-    payment.payment_date = datetime.strptime(
-
-        request.form.get(
-
-            'payment_date'
-
-        ),
-
-        '%Y-%m-%d'
-
-    ).date()
-
-    payment.payment_amount = request.form.get(
-
-        'payment_amount'
-
-    )
-
-    payment.payment_mode = request.form.get(
-
-        'payment_mode'
-
-    )
-
-    payment.transaction_reference = request.form.get(
-
-        'transaction_reference'
-
-    )
-
-    payment.remarks = request.form.get(
-
-        'remarks'
-
-    )
-
-    total_received = db.session.query(
-
-        db.func.coalesce(
-
-            db.func.sum(
-
-                PaymentHistory.payment_amount
-
-            ),
-
-            0
-
-        )
-
-    ).filter(
-
-        PaymentHistory.sales_id == sale.sales_id
-
-    ).scalar()
-
-    sale.amount_received = total_received
-
-    sale.amount_due = (
-
-        sale.total_revenue
-
-        -
-
-        total_received
-
-    )
-
-    db.session.commit()
-
-    flash(
-
-        'Payment updated.'
-
-    )
-
-    return redirect(
-
-        url_for(
-
-            'edit_sales',
-
-            sales_id=sale.sales_id
-
-        )
-
-    )
 
 @app.route('/add-invoice',
            methods=['GET','POST'])
@@ -19322,8 +19449,11 @@ def add_client():
                 'post_service_msg'
             ),
 
-            remark=request.form.get(
-                'remark'
+            remark=(
+                f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] "
+                f"{request.form.get('remark', '').strip()}"
+                if request.form.get('remark', '').strip()
+                else None
             ),
             record_owner=session[
                 'username'
@@ -19780,9 +19910,25 @@ def edit_client(client_id):
             'post_service_msg'
         )
 
-        client.remark=request.form.get(
-            'remark'
-        )
+        new_remark = request.form.get(
+            'new_remark',
+            ''
+        ).strip()
+
+        if new_remark:
+            timestamp = datetime.now(
+                ZoneInfo('Asia/Kolkata')
+            ).strftime('%d-%b-%y %I:%M %p')
+
+            timestamped_remark = (
+                f"[{timestamp}] {new_remark}"
+            )
+
+            client.remark = (
+                f"{client.remark.rstrip()}\n{timestamped_remark}"
+                if client.remark and client.remark.strip()
+                else timestamped_remark
+            )
 
         update_client_status(client)
 
@@ -20165,8 +20311,11 @@ def add_service(client_id):
             communication_date=
             communication_date,
 
-            remark=request.form.get(
-                'remark'
+            remark=(
+                f"[{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%d-%b-%y %I:%M %p')}] "
+                f"{request.form.get('remark', '').strip()}"
+                if request.form.get('remark', '').strip()
+                else None
             ),
             record_owner=session[
                 'username'
@@ -20345,9 +20494,25 @@ def edit_service(card_id):
             'news_sent'
         )
 
-        service.remark = request.form.get(
-            'remark'
-        )
+        new_remark = request.form.get(
+            'new_remark',
+            ''
+        ).strip()
+
+        if new_remark:
+            timestamp = datetime.now(
+                ZoneInfo('Asia/Kolkata')
+            ).strftime('%d-%b-%y %I:%M %p')
+
+            timestamped_remark = (
+                f"[{timestamp}] {new_remark}"
+            )
+
+            service.remark = (
+                f"{service.remark.rstrip()}\n{timestamped_remark}"
+                if service.remark and service.remark.strip()
+                else timestamped_remark
+            )
 
         client = Client.query.get(
             service.client_id
@@ -20561,7 +20726,20 @@ def add_complaint(client_id):
             '%Y-%m-%d'
         ).date()
 
-        issue = request.form.get('issue', '').strip()
+        issue_text = request.form.get(
+            'issue',
+            ''
+        ).strip()
+
+        timestamp = datetime.now(
+            ZoneInfo('Asia/Kolkata')
+        ).strftime('%d-%b-%y %I:%M %p')
+
+        issue = (
+            f"[{timestamp}] {issue_text}"
+            if issue_text
+            else ''
+        )
 
         if not issue:
             flash('Please enter the complaint details.')
@@ -20624,17 +20802,32 @@ def edit_complaint(complaint_id):
             '%Y-%m-%d'
         ).date()
 
-        issue = request.form.get('issue', '').strip()
+        new_issue = request.form.get(
+            'new_issue',
+            ''
+        ).strip()
 
-        if not issue:
-            flash('Please enter the complaint details.')
+        if not new_issue:
+            flash('Please enter the new complaint details.')
             return redirect(url_for(
                 'client_services',
                 client_id=complaint.client_id
             ))
 
         complaint.complaint_date = complaint_date
-        complaint.issue = issue
+        timestamp = datetime.now(
+            ZoneInfo('Asia/Kolkata')
+        ).strftime('%d-%b-%y %I:%M %p')
+
+        timestamped_issue = (
+            f"[{timestamp}] {new_issue}"
+        )
+
+        complaint.issue = (
+            f"{complaint.issue.rstrip()}\n{timestamped_issue}"
+            if complaint.issue and complaint.issue.strip()
+            else timestamped_issue
+        )
         complaint.resolved = (
             request.form.get('resolved', 'NO')
             if request.form.get('resolved', 'NO') in ('YES', 'NO')
@@ -20658,7 +20851,6 @@ def edit_complaint(complaint_id):
         'client_services',
         client_id=client_id
     ))
-
 
 @app.route('/delete-complaint/<int:complaint_id>', methods=['POST'])
 def delete_complaint(complaint_id):
@@ -20703,7 +20895,20 @@ def add_cmc_record(client_id):
 
         raw_date = request.form.get('cmc_date', '').strip()
         raw_amount = request.form.get('cmc_amount', '').strip()
-        remark = request.form.get('remark', '').strip()
+        remark_text = request.form.get(
+            'remark',
+            ''
+        ).strip()
+
+        timestamp = datetime.now(
+            ZoneInfo('Asia/Kolkata')
+        ).strftime('%d-%b-%y %I:%M %p')
+
+        remark = (
+            f"[{timestamp}] {remark_text}"
+            if remark_text
+            else None
+        )
 
         if not raw_date:
             flash('Please select a CMC date.')
@@ -20764,7 +20969,10 @@ def edit_cmc_record(cmc_record_id):
 
         raw_date = request.form.get('cmc_date', '').strip()
         raw_amount = request.form.get('cmc_amount', '').strip()
-        remark = request.form.get('remark', '').strip()
+        new_remark = request.form.get(
+            'new_remark',
+            ''
+        ).strip()
 
         if not raw_date:
             flash('Please select a CMC date.')
@@ -20787,7 +20995,20 @@ def edit_cmc_record(cmc_record_id):
 
         cmc_record.cmc_date = cmc_date
         cmc_record.cmc_amount = cmc_amount
-        cmc_record.remark = remark
+        if new_remark:
+            timestamp = datetime.now(
+                ZoneInfo('Asia/Kolkata')
+            ).strftime('%d-%b-%y %I:%M %p')
+
+            timestamped_remark = (
+                f"[{timestamp}] {new_remark}"
+            )
+
+            cmc_record.remark = (
+                f"{cmc_record.remark.rstrip()}\n{timestamped_remark}"
+                if cmc_record.remark and cmc_record.remark.strip()
+                else timestamped_remark
+            )
 
         log_activity(
             'CMC',

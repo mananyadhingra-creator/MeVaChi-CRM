@@ -308,7 +308,7 @@
 
                         <td>{{ complaint.complaint_date }}</td>
 
-                        <td>{{ complaint.issue }}</td>
+                        <td style="white-space: pre-line;">{{ complaint.issue }}</td>
 
                         <td>
                             {% if complaint.resolved == 'YES' %}
@@ -376,13 +376,27 @@
                                             </option>
                                         </select>
                                     </div>
+                                    <div class="col-md-12 mb-2">
+                                        <label class="form-label">
+                                            Previous Complaint Details
+                                        </label>
+
+                                        <textarea class="form-control"
+                                                  rows="3"
+                                                  style="white-space: pre-line;"
+                                                  readonly>{{ complaint.issue or '' }}</textarea>
+                                    </div>
 
                                     <div class="col-md-12 mb-2">
-                                        <label class="form-label">Issue / Description</label>
-                                        <textarea name="issue"
+                                        <label class="form-label">
+                                            Add New Remark
+                                        </label>
+
+                                        <textarea name="new_issue"
                                                   class="form-control"
                                                   rows="2"
-                                                  required>{{ complaint.issue }}</textarea>
+                                                  placeholder="Enter new complaint details"
+                                                  required></textarea>
                                     </div>
 
                                 </div>
@@ -497,7 +511,7 @@
 
                         <td>{{ cmc_record.cmc_amount }}</td>
 
-                        <td>{{ cmc_record.remark or '-' }}</td>
+                        <td style="white-space: pre-line;">{{ cmc_record.remark or '-' }}</td>
 
                         <td>
 
@@ -553,12 +567,31 @@
                                                required>
                                     </div>
 
-                                    <div class="col-md-12 mb-2">
-                                        <label class="form-label">Remark</label>
-                                        <textarea name="remark"
-                                                  class="form-control"
-                                                  rows="2">{{ cmc_record.remark or '' }}</textarea>
-                                    </div>
+                                     <div class="col-md-12 mb-2">
+
+                                         <label class="form-label">
+                                             Previous Remarks
+                                         </label>
+
+                                         <textarea class="form-control"
+                                                   rows="3"
+                                                   style="white-space: pre-line;"
+                                                   readonly>{{ cmc_record.remark or '' }}</textarea>
+
+                                     </div>
+
+                                     <div class="col-md-12 mb-2">
+
+                                         <label class="form-label">
+                                             Add New Remark
+                                         </label>
+
+                                         <textarea name="new_remark"
+                                                   class="form-control"
+                                                   rows="2"
+                                                   placeholder="Enter new remark"></textarea>
+
+                                     </div>
 
                                 </div>
 

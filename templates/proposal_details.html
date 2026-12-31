@@ -329,7 +329,7 @@
 
             <tr>
                 <th>Remarks</th>
-                <td>{{ proposal.remarks }}</td>
+                <td style="white-space: pre-line;">{{ proposal.remarks or '-' }}</td>
             </tr>
 
         </table>
@@ -601,7 +601,7 @@
                             <td>{{ payment.payment_mode }}</td>
                             <td>{{ payment.created_by or '-' }}</td>
                             <td>{{ payment.collected_by or '-' }}</td>
-                            <td>{{ payment.remarks or '-' }}</td>
+                            <td style="white-space: pre-line;">{{ payment.remarks or '-' }}</td>
 
                             <td>
                                 <button class="btn btn-sm btn-warning"
@@ -700,9 +700,17 @@
                                        required>
 
 
-                                <label class="form-label">Remarks</label>
-                                <textarea name="remarks" class="form-control"
-                                          rows="2">{{ payment.remarks or '' }}</textarea>
+                                <label class="form-label">Previous Remarks</label>
+                                <textarea class="form-control mb-3"
+                                          rows="4"
+                                          readonly
+                                          style="white-space: pre-line;">{{ payment.remarks or '' }}</textarea>
+
+                                <label class="form-label">Add New Remark</label>
+                                <textarea name="new_remarks"
+                                          class="form-control"
+                                          rows="2"
+                                          placeholder="Enter new payment remark"></textarea>
 
                             </div>
 

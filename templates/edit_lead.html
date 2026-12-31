@@ -286,11 +286,24 @@
             <div class="mb-3">
 
                 <label class="form-label">
-                    Recent Remarks
+                    Previous Remarks
                 </label>
 
-                <textarea name="recent"
-                          class="form-control">{{ lead.recent }}</textarea>
+                <textarea class="form-control"
+                          rows="5"
+                          readonly>{{ lead.recent or '' }}</textarea>
+
+            </div>
+
+            <div class="mb-3">
+
+                <label class="form-label">
+                    Add New Remark
+                </label>
+
+                <textarea name="new_recent"
+                          class="form-control"
+                          rows="3"></textarea>
 
             </div>
             <div class="mb-3">
