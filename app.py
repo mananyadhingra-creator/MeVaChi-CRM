@@ -2004,7 +2004,16 @@ def get_lead_assignment_users():
     ).all()
 
     return incharge_users, sales_users
+def get_proposal_shared_by_users():
 
+    shared_by_users = User.query.filter(
+        User.role.in_(['ADMIN', 'SALES', 'COMMERCIALS']),
+        User.is_active == 'YES'
+    ).order_by(
+        User.full_name.asc()
+    ).all()
+
+    return shared_by_users
 class Lead(db.Model):
 
     __tablename__ = 'leads'
@@ -9522,7 +9531,17 @@ def create_proposal_from_lead(lead, form_data):
         raise ValueError(
             'Proposal Shared By is required.'
         )
+    valid_shared_by = User.query.filter(
+        User.username == proposal_shared_by,
+        User.role.in_(['ADMIN', 'SALES', 'COMMERCIALS']),
+        User.is_active == 'YES'
+    ).first()
 
+    if not valid_shared_by:
+
+        raise ValueError(
+            'Please select a valid Proposal Shared By.'
+        )
     if not date_of_last_followup:
 
         raise ValueError(
@@ -9614,7 +9633,10 @@ def add_lead():
     if request.method == 'POST':
 
         incharge_users, sales_users = get_lead_assignment_users()
-
+        shared_by_users = get_proposal_shared_by_users()
+        valid_shared_by_users = {
+            user.username for user in shared_by_users
+        }
         valid_incharges = {
             user.username for user in incharge_users
         }
@@ -9961,6 +9983,7 @@ def add_lead():
         User.full_name
     ).all()
     incharge_users, sales_users = get_lead_assignment_users()
+    shared_by_users = get_proposal_shared_by_users()
 
     return render_template(
 
@@ -9971,6 +9994,7 @@ def add_lead():
         owners=owners,
         incharge_users=incharge_users,
         sales_users=sales_users,
+        shared_by_users=shared_by_users,
         admin_view=(
             session.get('role')
             == 'ADMIN'
@@ -10092,7 +10116,10 @@ def edit_lead(lead_id):
 
     if request.method == 'POST':
         incharge_users, sales_users = get_lead_assignment_users()
-
+        shared_by_users = get_proposal_shared_by_users()
+        valid_shared_by_users = {
+            user.username for user in shared_by_users
+        }
         valid_incharges = {
             user.username for user in incharge_users
         }
@@ -10337,12 +10364,14 @@ def edit_lead(lead_id):
         record_id=lead.lead_id
     ).first()
     incharge_users, sales_users = get_lead_assignment_users()
+    shared_by_users = get_proposal_shared_by_users()
     return render_template(
         'edit_lead.html',
         lead=lead,
         owners=User.query.order_by(User.full_name).all(),
         incharge_users=incharge_users,
         sales_users=sales_users,
+        shared_by_users=shared_by_users,
         shared_user=shared_user
         )
 
@@ -14651,7 +14680,10 @@ def add_proposal():
                 flash(f'{label} is required.')
                 return redirect(url_for('add_proposal'))
         incharge_users, sales_users = get_lead_assignment_users()
-
+        shared_by_users = get_proposal_shared_by_users()
+        valid_shared_by_users = {
+            user.username for user in shared_by_users
+        }
         valid_incharges = {
             user.username for user in incharge_users
         }
@@ -14897,7 +14929,13 @@ def add_proposal():
 
         proposal_prepared_by = request.form.get('proposal_prepared_by')
 
-        proposal_shared_by = request.form.get('proposal_shared_by')
+        proposal_shared_by = request.form.get(
+            'proposal_shared_by', ''
+        ).strip()
+
+        if proposal_shared_by not in valid_shared_by_users:
+            flash('Please select a valid Proposal Shared By.')
+            return redirect(url_for('add_proposal'))
 
         status = request.form.get('status')
 
@@ -15315,6 +15353,7 @@ def add_proposal():
 
         all_drawings = Drawing.query.all()
     incharge_users, sales_users = get_lead_assignment_users()
+    shared_by_users = get_proposal_shared_by_users()
     return render_template(
 
         'add_proposal.html',
@@ -15328,6 +15367,8 @@ def add_proposal():
         incharge_users=incharge_users,
 
         sales_users=sales_users,
+
+        shared_by_users=shared_by_users,
 
         admin_view=(
 
@@ -15820,7 +15861,10 @@ def edit_proposal(proposal_id):
                     )
                 )
         incharge_users, sales_users = get_lead_assignment_users()
-
+        shared_by_users = get_proposal_shared_by_users()
+        valid_shared_by_users = {
+            user.username for user in shared_by_users
+        }
         valid_incharges = {
             user.username for user in incharge_users
         }
@@ -15836,7 +15880,18 @@ def edit_proposal(proposal_id):
         sales_executive = request.form.get(
             'sales_executive', ''
         ).strip()
+        proposal_shared_by = request.form.get(
+            'proposal_shared_by', ''
+        ).strip()
 
+        if proposal_shared_by not in valid_shared_by_users:
+            flash('Please select a valid Proposal Shared By.')
+            return redirect(
+                url_for(
+                    'edit_proposal',
+                    proposal_id=proposal_id
+                )
+            )
         if proposal_incharge not in valid_incharges:
             flash('Please select a valid Proposal Incharge.')
             return redirect(
@@ -16105,9 +16160,7 @@ def edit_proposal(proposal_id):
         proposal.proposal_prepared_by = request.form.get(
             'proposal_prepared_by'
         )
-        proposal.proposal_shared_by = request.form.get(
-            'proposal_shared_by'
-        )
+        proposal.proposal_shared_by = proposal_shared_by
         proposal.proposal_incharge = proposal_incharge
 
         proposal.sales_executive = sales_executive
@@ -16236,6 +16289,7 @@ def edit_proposal(proposal_id):
             )
         )
     incharge_users, sales_users = get_lead_assignment_users()
+    shared_by_users = get_proposal_shared_by_users()
 
     return render_template(
         'edit_proposal.html',
@@ -16244,7 +16298,8 @@ def edit_proposal(proposal_id):
         drawings=all_drawings,
         current_gst=float(proposal.gst_percentage or 18),
         incharge_users=incharge_users,
-        sales_users=sales_users
+        sales_users=sales_users,
+        shared_by_users=shared_by_users
     )
 
 @app.route(
@@ -22357,6 +22412,7 @@ def commercial_leads():
 
     ).all()
     incharge_users, sales_users = get_lead_assignment_users()
+    shared_by_users = get_proposal_shared_by_users()
     return render_template(
 
         'add_lead.html',
@@ -22367,6 +22423,7 @@ def commercial_leads():
         incharge_users=incharge_users,
 
         sales_users=sales_users,
+        shared_by_users=shared_by_users,
         admin_view=(
             session.get('role')
             == 'ADMIN'
@@ -22627,6 +22684,7 @@ def commercial_proposals():
 
     drawings = Drawing.query.all()
     incharge_users, sales_users = get_lead_assignment_users()
+    shared_by_users = get_proposal_shared_by_users()
     return render_template(
 
         'add_proposal.html',
@@ -22639,6 +22697,7 @@ def commercial_proposals():
         incharge_users=incharge_users,
 
         sales_users=sales_users,
+        shared_by_users=shared_by_users,
         admin_view=(
 
             session.get('role')

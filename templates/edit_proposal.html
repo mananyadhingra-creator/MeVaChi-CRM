@@ -1047,11 +1047,22 @@
 
                         </label>
 
-                        <input type="text"
-                               name="proposal_shared_by"
-                               value="{{ proposal.proposal_shared_by }}"
-                               class="form-control"
-                               required>
+                        <select name="proposal_shared_by"
+                                class="form-select"
+                                required>
+
+                            <option value="">Select Employee</option>
+
+                            {% for user in shared_by_users %}
+
+                                <option value="{{ user.username }}"
+                                    {% if proposal.proposal_shared_by == user.username %}selected{% endif %}>
+                                    {{ user.full_name or user.username }}
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
 
                     </div>
 

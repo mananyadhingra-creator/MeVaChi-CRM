@@ -382,12 +382,23 @@
                                     Proposal Shared By <span class="text-danger">*</span>
                                 </label>
 
-                                <input type="text"
-                                       name="proposal_shared_by"
-                                       form="editLeadForm"
-                                       class="form-control"
-                                       required
-                                       disabled>
+                                <select name="proposal_shared_by"
+                                        form="editLeadForm"
+                                        class="form-select"
+                                        required
+                                        disabled>
+
+                                    <option value="">Select Employee</option>
+
+                                    {% for user in shared_by_users %}
+
+                                        <option value="{{ user.username }}">
+                                            {{ user.full_name or user.username }}
+                                        </option>
+
+                                    {% endfor %}
+
+                                </select>
 
                             </div>
 

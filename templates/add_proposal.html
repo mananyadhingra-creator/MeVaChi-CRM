@@ -1049,10 +1049,21 @@
 
                         </label>
 
-                        <input type="text"
-                               name="proposal_shared_by"
-                               class="form-control"
-                               required>
+                        <select name="proposal_shared_by"
+                                class="form-select"
+                                required>
+
+                            <option value="">Select Employee</option>
+
+                            {% for user in shared_by_users %}
+
+                                <option value="{{ user.username }}">
+                                    {{ user.full_name or user.username }}
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
 
                     </div>
 

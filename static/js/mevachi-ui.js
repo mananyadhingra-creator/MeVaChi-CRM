@@ -108,7 +108,27 @@
         if (link.getAttribute('href').charAt(0) === '#') return;
         saveScroll();
     }, true);
+    // Prevent mouse wheel from changing numeric input values
+    document.addEventListener(
+        'wheel',
+        function (ev) {
 
+            var input = ev.target;
+
+            if (
+                input &&
+                input.matches &&
+                input.matches('input[type="number"]') &&
+                document.activeElement === input
+            ) {
+
+                ev.preventDefault();
+
+            }
+
+        },
+        { passive: false, capture: true }
+    );
 })();
 
 // ============================
